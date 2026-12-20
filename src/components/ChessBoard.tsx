@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess, type Square as ChessJsSquare } from 'chess.js';
-import type { BoardArrow, Color, Square, UCI } from '../types';
+import type { BoardArrow, BoardTheme, Color, Square, UCI } from '../types';
 
 export interface WrongAttempt {
   from: Square;
@@ -11,6 +11,7 @@ export interface WrongAttempt {
 interface ChessBoardProps {
   fen: string;
   orientation: Color;
+  theme?: BoardTheme;
   interactive?: boolean;
   allowedColor?: Color | 'both';
   lastMove?: { from: Square; to: Square } | null;
@@ -81,7 +82,7 @@ function parsePiecesFromFen(fen: string): Map<Square, string> {
   return map;
 }
 
-function buildArrowGeometry(from: Square, to: Square, orientation: Color) {
+function buildArrowGeometry(from: Square, to: Square, orientation: Color, lateralOffset = 0, isIdea = false) {
   const a = squareToGrid(from, orientation);
   const b = squareToGrid(to, orientation);
   const x1 = a.col * 100 + 50;
@@ -95,14 +96,15 @@ function buildArrowGeometry(from: Square, to: Square, orientation: Color) {
   const absDy = Math.abs(b.row - a.row);
   const isKnight = (absDx === 1 && absDy === 2) || (absDx === 2 && absDy === 1);
 
-  const headLength = 26;
-  const headWidth = 22;
-  const trimEnd = 20; // Stop 20% short of target square center
+  const headLength = isIdea ? 20 : 26;
+  const headWidth = isIdea ? 16 : 22;
+  const trimEnd = isIdea ? 24 : 20;
 
   if (isKnight) {
-    // Bend along the 2-square leg first, then the 1-square leg
     const mx = absDx === 2 ? x2 : x1;
     const my = absDx === 2 ? y1 : y2;
+    const ox = absDx === 2 ? 0 : lateralOffset;
+    const oy = absDx === 2 ? lateralOffset : 0;
     const vx = x2 - mx;
     const vy = y2 - my;
     const len = Math.hypot(vx, vy) || 1;
@@ -114,7 +116,7 @@ function buildArrowGeometry(from: Square, to: Square, orientation: Color) {
     const baseY = tipY - uy * headLength;
     const px = -uy;
     const py = ux;
-    const d = `M ${x1} ${y1} L ${mx} ${my} L ${baseX} ${baseY}`;
+    const d = `M ${x1 + ox} ${y1 + oy} L ${mx + ox} ${my + oy} L ${baseX} ${baseY}`;
     const head = `${tipX},${tipY} ${baseX + px * headWidth},${baseY + py * headWidth} ${baseX - px * headWidth},${baseY - py * headWidth}`;
     return { d, head };
   }
@@ -122,13 +124,15 @@ function buildArrowGeometry(from: Square, to: Square, orientation: Color) {
   const dist = Math.hypot(dx, dy) || 1;
   const ux = dx / dist;
   const uy = dy / dist;
-  const tipX = x2 - ux * trimEnd;
-  const tipY = y2 - uy * trimEnd;
-  const baseX = tipX - ux * headLength;
-  const baseY = tipY - uy * headLength;
   const px = -uy;
   const py = ux;
-  const d = `M ${x1} ${y1} L ${baseX} ${baseY}`;
+  const sx = x1 + px * lateralOffset;
+  const sy = y1 + py * lateralOffset;
+  const tipX = x2 + px * lateralOffset - ux * trimEnd;
+  const tipY = y2 + py * lateralOffset - uy * trimEnd;
+  const baseX = tipX - ux * headLength;
+  const baseY = tipY - uy * headLength;
+  const d = `M ${sx} ${sy} L ${baseX} ${baseY}`;
   const head = `${tipX},${tipY} ${baseX + px * headWidth},${baseY + py * headWidth} ${baseX - px * headWidth},${baseY - py * headWidth}`;
   return { d, head };
 }
@@ -136,6 +140,7 @@ function buildArrowGeometry(from: Square, to: Square, orientation: Color) {
 export function ChessBoard({
   fen,
   orientation,
+  theme = 'green',
   interactive = true,
   allowedColor = 'both',
   lastMove = null,
@@ -485,7 +490,7 @@ export function ChessBoard({
   return (
     <div
       ref={boardRef}
-      className="cb-root"
+      className={`cb-root board-theme-${theme}`}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
@@ -560,45 +565,59 @@ export function ChessBoard({
         })}
       </div>
 
-      {/* Layer 6: Animated SVG Arrows */}
+      {/* Layer 6: Animated SVG Arrows (3 tiers: play, idea, threat + anti-overlap offset) */}
       {cappedArrows.length > 0 && (
         <svg className="cb-arrows-svg" viewBox="0 0 800 800" aria-hidden="true">
           {cappedArrows.map((arrow, index) => {
-            const { d, head } = buildArrowGeometry(arrow.from, arrow.to, orientation);
+            const sharesFileOrOrigin = cappedArrows.some(
+              (other, j) =>
+                j !== index &&
+                (other.from === arrow.from ||
+                  other.to === arrow.to ||
+                  (other.from[0] === arrow.from[0] &&
+                    (other.to[0] === arrow.from[0] || arrow.to[0] === arrow.from[0])))
+            );
+            const lateralOffset = sharesFileOrOrigin ? (index % 2 === 0 ? -14 : 14) : 0;
             const isThreat = arrow.kind === 'threat';
-            const fill = isThreat ? 'var(--arrow-threat)' : 'var(--arrow-plan)';
-            const delayMs = index * 120;
+            const isIdea = arrow.kind === 'idea';
+            const { d, head } = buildArrowGeometry(arrow.from, arrow.to, orientation, lateralOffset, isIdea);
+            const fill = isThreat ? 'var(--arrow-threat)' : isIdea ? 'var(--arrow-idea)' : 'var(--arrow-plan)';
+            const delayMs = index * 110;
             return (
-              <g key={`${arrow.from}-${arrow.to}-${arrow.kind}-${index}`} opacity={0.88}>
-                {/* 2px white casing */}
-                <path
-                  d={d}
-                  pathLength={isThreat ? undefined : 100}
-                  fill="none"
-                  stroke="var(--arrow-casing)"
-                  strokeWidth={20}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeDasharray={isThreat ? '22 14' : '100'}
-                  className={isThreat ? 'cb-arrow-threat' : 'cb-arrow-path'}
-                  style={{ animationDelay: `${delayMs}ms` }}
-                />
-                <polygon
-                  points={head}
-                  fill="var(--arrow-casing)"
-                  stroke="var(--arrow-casing)"
-                  strokeWidth={4}
-                  strokeLinejoin="round"
-                  className="cb-arrow-head"
-                  style={{ animationDelay: `${delayMs + 190}ms` }}
-                />
+              <g key={`${arrow.from}-${arrow.to}-${arrow.kind}-${index}`} opacity={isIdea ? 0.58 : 0.92}>
+                {/* 2px white casing for play & threat arrows only (idea stays light & secondary) */}
+                {!isIdea && (
+                  <>
+                    <path
+                      d={d}
+                      pathLength={isThreat ? undefined : 100}
+                      fill="none"
+                      stroke="var(--arrow-casing)"
+                      strokeWidth={isThreat ? 19 : 20}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeDasharray={isThreat ? '22 14' : '100'}
+                      className={isThreat ? 'cb-arrow-threat' : 'cb-arrow-path'}
+                      style={{ animationDelay: `${delayMs}ms` }}
+                    />
+                    <polygon
+                      points={head}
+                      fill="var(--arrow-casing)"
+                      stroke="var(--arrow-casing)"
+                      strokeWidth={4}
+                      strokeLinejoin="round"
+                      className="cb-arrow-head"
+                      style={{ animationDelay: `${delayMs + 180}ms` }}
+                    />
+                  </>
+                )}
                 {/* Main arrow shaft + head */}
                 <path
                   d={d}
                   pathLength={isThreat ? undefined : 100}
                   fill="none"
                   stroke={fill}
-                  strokeWidth={16}
+                  strokeWidth={isIdea ? 9 : isThreat ? 15 : 16}
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   strokeDasharray={isThreat ? '22 14' : '100'}
@@ -609,7 +628,7 @@ export function ChessBoard({
                   points={head}
                   fill={fill}
                   className="cb-arrow-head"
-                  style={{ animationDelay: `${delayMs + 190}ms` }}
+                  style={{ animationDelay: `${delayMs + 180}ms` }}
                 />
               </g>
             );

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { BookOpen, Compass, LayoutGrid, Radar, Volume2, VolumeX, Zap } from 'lucide-react';
-import type { AppView, ProgressStore, ScoutReport, StudioMode } from './types';
+import type { AppView, BoardTheme, ProgressStore, ScoutReport, StudioMode } from './types';
 import { getCompiledRepertoire } from './engine/compiler';
 import {
   exportProgressJson,
@@ -29,6 +29,7 @@ export function App() {
   }, [store]);
 
   const dueCount = useMemo(() => getDueQueue(repertoire, store).length, [repertoire, store]);
+  const boardTheme: BoardTheme = store.boardTheme ?? 'green';
 
   const updateStore = (updater: (prev: ProgressStore) => ProgressStore) => {
     setStore((prev) => updater(prev));
@@ -167,6 +168,7 @@ export function App() {
           <Dashboard
             repertoire={repertoire}
             store={store}
+            boardTheme={boardTheme}
             onOpenCourse={openCourse}
             onStartDueReps={handleStartDueReps}
             onStartBlitz={() => openCourse(openingId, variationId, 'blitz')}
@@ -183,10 +185,14 @@ export function App() {
             openingId={openingId}
             variationId={variationId}
             mode={studioMode}
+            boardTheme={boardTheme}
             globalDueSession={globalDueSession}
             soundEnabled={store.soundEnabled}
             onToggleSound={() =>
               updateStore((prev) => ({ ...prev, soundEnabled: !prev.soundEnabled }))
+            }
+            onChangeBoardTheme={(nextTheme) =>
+              updateStore((prev) => ({ ...prev, boardTheme: nextTheme }))
             }
             onChangeMode={(m) => {
               if (m !== 'drill') setGlobalDueSession(false);
@@ -210,6 +216,7 @@ export function App() {
           <ScoutView
             repertoire={repertoire}
             savedUsername={store.chesscomUsername}
+            boardTheme={boardTheme}
             onReportLoaded={handleReportLoaded}
             onJumpToFix={(opId, varId, mode) => openCourse(opId, varId, mode)}
           />

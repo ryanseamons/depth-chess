@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { AlertTriangle, BookOpen, ExternalLink, Repeat, Search, Sparkles } from 'lucide-react';
-import type { BoardArrow, CompiledRepertoire, ScoutGameSummary, ScoutReport, StudioMode } from '../types';
+import type { BoardArrow, BoardTheme, CompiledRepertoire, ScoutGameSummary, ScoutReport, StudioMode } from '../types';
 import { analyzePgns, buildDemoScoutReport, fetchChessComReport } from '../engine/chesscom';
 import { ChessBoard } from './ChessBoard';
 import { CoachText } from './CoachText';
@@ -8,11 +8,12 @@ import { CoachText } from './CoachText';
 interface ScoutViewProps {
   repertoire: CompiledRepertoire;
   savedUsername: string;
+  boardTheme: BoardTheme;
   onReportLoaded: (report: ScoutReport) => void;
   onJumpToFix: (openingId: string, variationId: string | undefined, mode: StudioMode) => void;
 }
 
-export function ScoutView({ repertoire, savedUsername, onReportLoaded, onJumpToFix }: ScoutViewProps) {
+export function ScoutView({ repertoire, savedUsername, boardTheme, onReportLoaded, onJumpToFix }: ScoutViewProps) {
   const [username, setUsername] = useState(savedUsername);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -89,7 +90,7 @@ export function ScoutView({ repertoire, savedUsername, onReportLoaded, onJumpToF
         {
           from: activeDeviation.expectedUci.slice(0, 2),
           to: activeDeviation.expectedUci.slice(2, 4),
-          kind: 'plan',
+          kind: 'play',
         },
       ]
     : [];
@@ -276,7 +277,7 @@ export function ScoutView({ repertoire, savedUsername, onReportLoaded, onJumpToF
                     </div>
 
                     <div className="tabular" style={{ fontSize: 13, color: 'var(--ink-2)' }}>
-                      Offbook m.{avgMove}
+                      Left book · move {avgMove}
                     </div>
 
                     <div>
@@ -340,6 +341,7 @@ export function ScoutView({ repertoire, savedUsername, onReportLoaded, onJumpToF
                 <ChessBoard
                   fen={inspectorFen}
                   orientation={selectedGame?.side ?? 'w'}
+                  theme={boardTheme}
                   interactive={false}
                   arrows={inspectorArrows}
                   highlightedSquare={highlightedSq}

@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Download, Flame, Play, Swords, Upload, Zap } from 'lucide-react';
-import type { CompiledOpening, CompiledRepertoire, ProgressStore, StudioMode } from '../types';
+import { Download, Flame, Lock, Play, Swords, Upload, Zap } from 'lucide-react';
+import type { BoardTheme, CompiledOpening, CompiledRepertoire, ProgressStore, StudioMode } from '../types';
 import { getDueQueue, getOpeningHeat, getStreakInfo, getVariationHeat } from '../engine/srs';
 import { MiniBoard } from './MiniBoard';
 import { HEAT_LABELS, HeatLegend } from './HeatBadge';
@@ -8,6 +8,7 @@ import { HEAT_LABELS, HeatLegend } from './HeatBadge';
 interface DashboardProps {
   repertoire: CompiledRepertoire;
   store: ProgressStore;
+  boardTheme: BoardTheme;
   onOpenCourse: (openingId: string, variationId?: string, mode?: StudioMode) => void;
   onStartDueReps: () => void;
   onStartBlitz: () => void;
@@ -19,6 +20,7 @@ interface DashboardProps {
 export function Dashboard({
   repertoire,
   store,
+  boardTheme,
   onOpenCourse,
   onStartDueReps,
   onStartBlitz,
@@ -34,12 +36,19 @@ export function Dashboard({
   const dueQueue = getDueQueue(repertoire, store);
   const streak = getStreakInfo(store);
   const dueCount = dueQueue.length;
-  const estMinutes = Math.max(1, Math.round(dueCount * 0.22));
+  const estMinutes = Math.max(1, Math.round(dueCount * 0.25));
 
   const whiteOpenings = repertoire.openings.filter((o) => o.side === 'w');
   const blackOpenings = repertoire.openings.filter((o) => o.side === 'b');
 
   const learnedCardsCount = Object.values(store.reviews).filter((r) => r.attempts > 0).length;
+  const blitzUnlocked = learnedCardsCount >= 8;
+
+  // Pick the best Hero preview position
+  const heroOpening =
+    dueQueue.length > 0
+      ? repertoire.openingById[dueQueue[0].openingId] ?? whiteOpenings[0]
+      : whiteOpenings[0];
 
   const renderCard = (opening: CompiledOpening) => {
     const heat = getOpeningHeat(opening, store);
@@ -47,11 +56,12 @@ export function Dashboard({
     const hoveredVariation = activeHoverId
       ? opening.variations.find((v) => v.id === activeHoverId)
       : null;
+    const isLater = !opening.starter && heat.score === 0;
 
     return (
       <div
         key={opening.id}
-        className="course-card"
+        className={`course-card ${isLater ? 'later' : ''}`}
         role="button"
         tabIndex={0}
         onClick={() => onOpenCourse(opening.id, opening.variations[0]?.id, 'outline')}
@@ -63,11 +73,15 @@ export function Dashboard({
         }}
       >
         <div className="course-card-top">
-          <MiniBoard fen={opening.signatureFen} orientation={opening.side} />
+          <MiniBoard fen={opening.signatureFen} orientation={opening.side} size={86} theme={boardTheme} />
           <div className="course-card-info">
             <h3 className="course-name">
               <span>{opening.shortName}</span>
-              {opening.starter && <span className="starter-tag">Start</span>}
+              {opening.starter ? (
+                <span className="starter-tag">Start</span>
+              ) : isLater ? (
+                <span style={{ fontSize: 11, color: 'var(--ink-3)', fontWeight: 500 }}>Later</span>
+              ) : null}
             </h3>
             <p className="course-tagline">{opening.tagline}</p>
           </div>
@@ -109,46 +123,39 @@ export function Dashboard({
 
   return (
     <div className="dashboard">
-      {/* Top Action Strip */}
-      <section className="dash-strip">
-        <div className="dash-strip-left">
-          <div>
-            {dueCount > 0 ? (
-              <>
-                <h1 className="dash-headline tabular">
-                  {dueCount} rep{dueCount === 1 ? '' : 's'} due, about {estMinutes} min
-                </h1>
-                <p className="dash-sub">
-                  Pick up right where your memory is cooling. Shared opening moves are never repeated twice.
-                </p>
-              </>
-            ) : learnedCardsCount > 0 ? (
-              <>
-                <h1 className="dash-headline">You’re done for today</h1>
-                <p className="dash-sub">
-                  Nothing is due right now. Test your instincts in Spar or learn a new variation below.
-                </p>
-              </>
-            ) : (
-              <>
-                <h1 className="dash-headline">Learn the idea first. Then lock it in.</h1>
-                <p className="dash-sub">
-                  Built for 600–800 Elo: pick a Start opening below, explore its outline, and drill the lines.
-                </p>
-              </>
-            )}
-          </div>
+      {/* Today Hero Card */}
+      <section className="today-hero">
+        <MiniBoard fen={heroOpening.signatureFen} orientation={heroOpening.side} size={112} theme={boardTheme} />
+
+        <div>
+          <div className="today-hero-kicker">Today’s session</div>
+          {dueCount > 0 ? (
+            <>
+              <h1 className="dash-headline tabular">
+                {dueCount} rep{dueCount === 1 ? '' : 's'} due — about {estMinutes} min
+              </h1>
+              <p className="dash-sub">
+                Grouped by color so the board flips at most once. Shared opening moves are never repeated twice.
+              </p>
+            </>
+          ) : learnedCardsCount > 0 ? (
+            <>
+              <h1 className="dash-headline">You’re done for today</h1>
+              <p className="dash-sub">
+                Every learned position is still fresh. Test your reads in Spar or pick a new variation below.
+              </p>
+            </>
+          ) : (
+            <>
+              <h1 className="dash-headline">Start with the Italian Game</h1>
+              <p className="dash-sub">
+                Learn the idea behind 6 moves, play them from memory, and see how to handle the biggest 700-Elo traps.
+              </p>
+            </>
+          )}
         </div>
 
-        <div className="dash-meta">
-          <div className="streak-chip" title="5 reps a day keeps your streak (1 automatic free miss per week)">
-            <Flame size={16} color={streak.currentStreak > 0 ? 'var(--heat-4)' : 'var(--ink-3)'} />
-            <span>{streak.currentStreak}d</span>
-            <span style={{ color: 'var(--ink-2)', fontWeight: 500 }}>
-              ({Math.min(streak.todayReps, streak.dailyGoal)}/{streak.dailyGoal})
-            </span>
-          </div>
-
+        <div className="dash-meta" style={{ flexDirection: 'column', alignItems: 'flex-end', gap: 10 }}>
           {dueCount > 0 ? (
             <button type="button" className="btn-primary" onClick={onStartDueReps}>
               <Play size={16} fill="currentColor" />
@@ -158,12 +165,28 @@ export function Dashboard({
             <button
               type="button"
               className="btn-primary"
-              onClick={() => onOpenCourse(whiteOpenings[0].id, whiteOpenings[0].variations[0].id, learnedCardsCount > 0 ? 'spar' : 'learn')}
+              onClick={() =>
+                onOpenCourse(
+                  whiteOpenings[0].id,
+                  whiteOpenings[0].variations[0].id,
+                  learnedCardsCount > 0 ? 'spar' : 'learn'
+                )
+              }
             >
               {learnedCardsCount > 0 ? <Swords size={16} /> : <Play size={16} fill="currentColor" />}
-              {learnedCardsCount > 0 ? 'Spar a line' : 'Start Italian Game'}
+              {learnedCardsCount > 0 ? 'Spar a line' : 'Learn Italian Game'}
             </button>
           )}
+
+          <div
+            className="streak-chip"
+            title="5 reps a day keeps your streak (1 automatic free miss per week)"
+          >
+            <Flame size={15} color={streak.currentStreak > 0 || streak.todayReps >= 5 ? 'var(--heat-4)' : 'var(--ink-3)'} />
+            <span>
+              {streak.currentStreak}-day streak · {Math.min(streak.todayReps, streak.dailyGoal)} of {streak.dailyGoal} today
+            </span>
+          </div>
         </div>
       </section>
 
@@ -175,10 +198,19 @@ export function Dashboard({
             type="button"
             className="btn-secondary"
             onClick={onStartBlitz}
-            title="60-second timed combo drill"
+            title={
+              blitzUnlocked
+                ? '60-second timed combo drill from your learned positions'
+                : `Learn 8 opening moves to unlock 60s Blitz (${learnedCardsCount}/8 learned)`
+            }
           >
-            <Zap size={15} />
-            60s Blitz {store.blitzHighScore > 0 ? `· Best ${store.blitzHighScore}` : ''}
+            {blitzUnlocked ? <Zap size={15} /> : <Lock size={14} />}
+            60s Blitz{' '}
+            {blitzUnlocked
+              ? store.blitzHighScore > 0
+                ? `· Best ${store.blitzHighScore}`
+                : ''
+              : `· ${learnedCardsCount}/8 learned`}
           </button>
           <button type="button" className="btn-secondary" onClick={onOpenScout}>
             Scout Chess.com games
@@ -196,7 +228,7 @@ export function Dashboard({
             <span className="side-swatch white" />
             Play as White
           </h2>
-          <span style={{ fontSize: 13, color: 'var(--ink-2)' }}>Click any heat cell to jump directly to that variation</span>
+          <span style={{ fontSize: 13, color: 'var(--ink-2)' }}>Start with Italian or London · click any heat cell to open that line</span>
         </div>
         <div className="course-grid">{whiteOpenings.map(renderCard)}</div>
       </section>

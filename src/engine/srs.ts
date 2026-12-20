@@ -223,7 +223,12 @@ export function getDueQueue(repertoire: CompiledRepertoire, store: ProgressStore
       }
     }
   }
-  return [...queue.values()].sort((a, b) => a.due - b.due || Number(a.isNew) - Number(b.isNew));
+  return [...queue.values()].sort(
+    (a, b) =>
+      (a.cardId.includes(':w:') ? 0 : 1) - (b.cardId.includes(':w:') ? 0 : 1) ||
+      a.due - b.due ||
+      Number(a.isNew) - Number(b.isNew)
+  );
 }
 
 export function getStreakInfo(store: ProgressStore, now = Date.now()) {

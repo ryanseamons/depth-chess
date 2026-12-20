@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef } from 'react';
-import { AlertTriangle, BookOpen, Repeat, Swords } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, BookOpen, ChevronDown, ChevronRight, Repeat, Swords } from 'lucide-react';
 import type { CompiledOpening, HeatLevel, OutlineNode, ProgressStore, Square, StudioMode } from '../types';
 import { getCardHeatLevel, getVariationHeat } from '../engine/srs';
 import { CoachText } from './CoachText';
@@ -10,55 +10,12 @@ interface OutlineViewProps {
   store: ProgressStore;
   selectedNodeId: string | null;
   selectedVariationId: string;
+  offBookNote: string | null;
+  onClearOffBook: () => void;
   onSelectNode: (node: OutlineNode, variationId: string) => void;
   onPreviewNode: (node: OutlineNode | null) => void;
   onHighlightSquare: (sq: Square | null) => void;
   onLaunchMode: (mode: StudioMode, variationId: string) => void;
-}
-
-// Flatten linear chains (single-child runs without a new branchLabel) into one horizontal pill row
-interface ChainSegment {
-  nodes: OutlineNode[];
-  branchHeaderNode: OutlineNode | null;
-  heatLevel: HeatLevel;
-  children: ChainSegment[];
-}
-
-function buildSegments(
-  roots: OutlineNode[],
-  store: ProgressStore,
-  opening: CompiledOpening
-): ChainSegment[] {
-  return roots.map((start) => {
-    const chain: OutlineNode[] = [start];
-    let cur = start;
-    while (cur.children.length === 1 && !cur.children[0].branchLabel) {
-      cur = cur.children[0];
-      chain.push(cur);
-    }
-
-    // Heat level for this connector: if branchHeaderNode belongs to a single variation use variation heat,
-    // else min heat of student nodes in the chain
-    let heatLevel: HeatLevel = 0;
-    if (start.branchLabel && start.variationIds.length === 1) {
-      const v = opening.variations.find((item) => item.id === start.variationIds[0]);
-      heatLevel = v ? getVariationHeat(v, store).level : 0;
-    } else {
-      const studentLevels = chain
-        .filter((n) => n.cardId)
-        .map((n) => getCardHeatLevel(store.reviews[n.cardId!]));
-      if (studentLevels.length > 0) {
-        heatLevel = Math.min(...studentLevels) as HeatLevel;
-      }
-    }
-
-    return {
-      nodes: chain,
-      branchHeaderNode: start.branchLabel ? start : null,
-      heatLevel,
-      children: buildSegments(cur.children, store, opening),
-    };
-  });
 }
 
 function formatMoveChip(node: OutlineNode): string {
@@ -71,16 +28,17 @@ export function OutlineView({
   store,
   selectedNodeId,
   selectedVariationId,
+  offBookNote,
+  onClearOffBook,
   onSelectNode,
   onPreviewNode,
   onHighlightSquare,
   onLaunchMode,
 }: OutlineViewProps) {
+  const [rulesOpen, setRulesOpen] = useState(false);
   const hoverTimerRef = useRef<number | null>(null);
 
-  const segments = useMemo(() => buildSegments(opening.tree, store, opening), [opening, store]);
-
-  // Flat map of all nodes by id for keyboard nav & coach card
+  // Flat map of all nodes by id
   const allNodes = useMemo(() => {
     const map = new Map<string, OutlineNode>();
     const walk = (nodes: OutlineNode[]) => {
@@ -93,16 +51,43 @@ export function OutlineView({
     return map;
   }, [opening.tree]);
 
-  const activeNode = (selectedNodeId ? allNodes.get(selectedNodeId) : null) ?? opening.tree[0] ?? null;
   const activeVariation =
     opening.variations.find((v) => v.id === selectedVariationId) ?? opening.variations[0];
-  const varHeat = getVariationHeat(activeVariation, store);
 
-  // Highlight recommended action from variation heat
+  // Collect the linear list of OutlineNodes for the active variation
+  const activeLineNodes = useMemo(() => {
+    const list: OutlineNode[] = [];
+    let current = opening.tree;
+    while (current.length > 0) {
+      const match = current.find((n) => n.variationIds.includes(activeVariation.id));
+      if (!match) break;
+      list.push(match);
+      current = match.children;
+    }
+    return list;
+  }, [opening.tree, activeVariation.id]);
+
+  // Helper to find the first branch node for any variation
+  const getBranchNode = useMemo(() => {
+    const cache = new Map<string, OutlineNode>();
+    const walk = (nodes: OutlineNode[]) => {
+      for (const n of nodes) {
+        if (n.branchLabel && !cache.has(n.primaryVariationId)) {
+          cache.set(n.primaryVariationId, n);
+        }
+        walk(n.children);
+      }
+    };
+    walk(opening.tree);
+    return (varId: string) => cache.get(varId) ?? opening.tree[0] ?? null;
+  }, [opening.tree]);
+
+  const activeNode = (selectedNodeId ? allNodes.get(selectedNodeId) : null) ?? activeLineNodes[0] ?? null;
+  const varHeat = getVariationHeat(activeVariation, store);
   const recommendedMode: StudioMode =
     varHeat.level === 0 ? 'learn' : varHeat.level <= 2 ? 'drill' : 'spar';
 
-  // Keyboard navigation: Left/Right moves along variation, Up/Down cycles variations, L/D/S launch modes
+  // Keyboard shortcuts: Up/Down cycles variations, L/D/S launch modes
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -133,22 +118,13 @@ export function OutlineView({
             ? (idx + 1) % opening.variations.length
             : (idx - 1 + opening.variations.length) % opening.variations.length;
         const targetVar = opening.variations[nextIdx];
-        // Find the branch node of targetVar
-        const findVarNode = (nodes: OutlineNode[]): OutlineNode | null => {
-          for (const n of nodes) {
-            if (n.branchLabel && n.primaryVariationId === targetVar.id) return n;
-            const found = findVarNode(n.children);
-            if (found) return found;
-          }
-          return null;
-        };
-        const branchNode = findVarNode(opening.tree) ?? opening.tree[0];
+        const branchNode = getBranchNode(targetVar.id);
         if (branchNode) onSelectNode(branchNode, targetVar.id);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [opening, activeVariation, onLaunchMode, onSelectNode]);
+  }, [opening, activeVariation, onLaunchMode, onSelectNode, getBranchNode]);
 
   const schedulePreview = (node: OutlineNode | null) => {
     if (hoverTimerRef.current) {
@@ -170,172 +146,215 @@ export function OutlineView({
     };
   }, []);
 
-  const renderSegment = (seg: ChainSegment, depth: number) => {
-    const header = seg.branchHeaderNode;
-    const isBranchSelected = header ? header.primaryVariationId === activeVariation.id : false;
-
-    return (
-      <div
-        key={seg.nodes[0].id}
-        className={`tree-branch-block ${depth === 0 ? 'root-level' : `heat-border-${seg.heatLevel}`}`}
-      >
-        {header && (
-          <button
-            type="button"
-            className={`branch-banner ${isBranchSelected ? 'selected' : ''}`}
-            onMouseEnter={() => schedulePreview(header)}
-            onMouseLeave={() => schedulePreview(null)}
-            onClick={() => onSelectNode(header, header.primaryVariationId)}
-          >
-            <div style={{ minWidth: 0 }}>
-              <div className="branch-banner-title">
-                <span className={`heat-dot heat-bg-${seg.heatLevel}`} />
-                <span>{header.branchLabel}</span>
-                {header.trapBadge && <span className="trap-chip">Trap</span>}
-              </div>
-              {header.spotCue && <div className="branch-banner-cue">{header.spotCue}</div>}
-            </div>
-            {header.frequencyLabel && <span className="freq-chip">{header.frequencyLabel}</span>}
-          </button>
-        )}
-
-        <div className="move-chain-row">
-          {seg.nodes.map((node) => {
-            const isSelected = activeNode?.id === node.id;
-            const nodeHeat: HeatLevel = node.cardId
-              ? getCardHeatLevel(store.reviews[node.cardId])
-              : 0;
-            return (
-              <button
-                key={node.id}
-                type="button"
-                className={`move-pill ${node.isStudentMove ? '' : 'opponent'} ${isSelected ? 'selected' : ''}`}
-                title={
-                  node.cardId
-                    ? `${formatMoveChip(node)} · Heat: ${HEAT_LABELS[nodeHeat]}`
-                    : `${formatMoveChip(node)} (Opponent reply)`
-                }
-                onMouseEnter={() => schedulePreview(node)}
-                onMouseLeave={() => schedulePreview(null)}
-                onClick={() => {
-                  schedulePreview(null);
-                  const varId = node.variationIds.includes(activeVariation.id)
-                    ? activeVariation.id
-                    : node.primaryVariationId;
-                  onSelectNode(node, varId);
-                }}
-              >
-                {node.isStudentMove && <span className={`heat-dot heat-bg-${nodeHeat}`} />}
-                <span>{formatMoveChip(node)}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {seg.children.length > 0 && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 2 }}>
-            {seg.children.map((child) => renderSegment(child, depth + 1))}
-          </div>
-        )}
-      </div>
-    );
-  };
+  const trunkNodes = activeLineNodes.filter((n) => n.ply < activeVariation.branchPly);
+  const branchNodes = activeLineNodes.filter((n) => n.ply >= activeVariation.branchPly);
 
   return (
     <>
       <div className="panel-body">
-        {/* Coach Card — Fixed two slots */}
-        <div className="coach-card">
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <span className="coach-slot-label">
-              {activeNode ? `Why ${formatMoveChip(activeNode)}?` : 'Opening Idea'}
-            </span>
-            {activeNode?.cardId && (
-              <HeatPill level={getCardHeatLevel(store.reviews[activeNode.cardId])} compact />
+        {/* Coach Card — sized cleanly to its content */}
+        {offBookNote ? (
+          <div className="coach-card feedback-warn">
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <span className="coach-slot-label" style={{ color: 'var(--warn)' }}>
+                Off-book preview
+              </span>
+              <button type="button" className="btn-ghost" style={{ height: 28, fontSize: 13 }} onClick={onClearOffBook}>
+                Back to book
+              </button>
+            </div>
+            <p className="coach-copy">{offBookNote}</p>
+          </div>
+        ) : (
+          <div className="coach-card">
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <span className="coach-slot-label">
+                {activeNode ? `Why ${formatMoveChip(activeNode)}?` : 'Opening Idea'}
+              </span>
+              {activeNode?.cardId && (
+                <HeatPill level={getCardHeatLevel(store.reviews[activeNode.cardId])} compact />
+              )}
+            </div>
+
+            <p className="coach-copy" key={activeNode?.id ?? 'intro'}>
+              <CoachText
+                text={
+                  activeNode
+                    ? activeNode.why
+                    : `${opening.tagline} Click any move below or play moves directly on the board.`
+                }
+                onHighlightSquare={onHighlightSquare}
+              />
+            </p>
+
+            {activeNode?.watchOut && (
+              <div className="coach-watch">
+                <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginRight: 6 }}>
+                  <AlertTriangle size={14} />
+                  Watch out:
+                </strong>
+                <CoachText text={activeNode.watchOut} onHighlightSquare={onHighlightSquare} />
+              </div>
             )}
           </div>
+        )}
 
-          <p className="coach-copy" key={activeNode?.id ?? 'intro'}>
-            <CoachText
-              text={
-                activeNode
-                  ? activeNode.why
-                  : `${opening.tagline} Click any move in the outline below to inspect it.`
-              }
-              onHighlightSquare={onHighlightSquare}
-            />
-          </p>
+        {/* Active Variation Moves (15px readable pills, playable directly on board too!) */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <span className="coach-slot-label">{activeVariation.name}</span>
+            <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>
+              Play on board or click moves · ← →
+            </span>
+          </div>
 
-          {activeNode?.watchOut && (
-            <div className="coach-watch">
-              <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginRight: 6 }}>
-                <AlertTriangle size={14} />
-                Watch out:
-              </strong>
-              <CoachText text={activeNode.watchOut} onHighlightSquare={onHighlightSquare} />
+          <div style={{ fontSize: 13, color: 'var(--ink-2)' }}>
+            Spot it: <strong style={{ color: 'var(--ink)' }}>{activeVariation.spotCue}</strong>{' '}
+            <span className="freq-chip" style={{ marginLeft: 4 }}>{activeVariation.frequencyLabel}</span>
+          </div>
+
+          {trunkNodes.length > 0 && (
+            <div className="move-chain-row">
+              {trunkNodes.map((node) => {
+                const isSelected = activeNode?.id === node.id && !offBookNote;
+                const nodeHeat: HeatLevel = node.cardId
+                  ? getCardHeatLevel(store.reviews[node.cardId])
+                  : 0;
+                return (
+                  <button
+                    key={node.id}
+                    type="button"
+                    className={`move-pill ${node.isStudentMove ? '' : 'opponent'} ${isSelected ? 'selected' : ''}`}
+                    title={node.cardId ? `${formatMoveChip(node)} · ${HEAT_LABELS[nodeHeat]}` : formatMoveChip(node)}
+                    onMouseEnter={() => schedulePreview(node)}
+                    onMouseLeave={() => schedulePreview(null)}
+                    onClick={() => {
+                      schedulePreview(null);
+                      onSelectNode(node, activeVariation.id);
+                    }}
+                  >
+                    {node.isStudentMove && <span className={`heat-dot heat-bg-${nodeHeat}`} />}
+                    <span>{formatMoveChip(node)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <div className={`tree-branch-block heat-border-${varHeat.level}`}>
+            <div className="move-chain-row">
+              {branchNodes.map((node) => {
+                const isSelected = activeNode?.id === node.id && !offBookNote;
+                const nodeHeat: HeatLevel = node.cardId
+                  ? getCardHeatLevel(store.reviews[node.cardId])
+                  : 0;
+                return (
+                  <button
+                    key={node.id}
+                    type="button"
+                    className={`move-pill ${node.isStudentMove ? '' : 'opponent'} ${isSelected ? 'selected' : ''}`}
+                    title={node.cardId ? `${formatMoveChip(node)} · ${HEAT_LABELS[nodeHeat]}` : formatMoveChip(node)}
+                    onMouseEnter={() => schedulePreview(node)}
+                    onMouseLeave={() => schedulePreview(null)}
+                    onClick={() => {
+                      schedulePreview(null);
+                      onSelectNode(node, activeVariation.id);
+                    }}
+                  >
+                    {node.isStudentMove && <span className={`heat-dot heat-bg-${nodeHeat}`} />}
+                    <span>{formatMoveChip(node)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Collapsible 3 Golden Rules */}
+        <div>
+          <button
+            type="button"
+            className="rules-toggle"
+            aria-expanded={rulesOpen}
+            onClick={() => setRulesOpen((o) => !o)}
+          >
+            <span>3 Rules for the {opening.shortName}</span>
+            {rulesOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+          </button>
+          {rulesOpen && (
+            <div className="outline-rules" style={{ marginTop: 6 }}>
+              {opening.goldenRules.map((rule, i) => (
+                <div key={i}>
+                  <span className="tabular" style={{ color: 'var(--accent)', marginRight: 6 }}>
+                    {i + 1}.
+                  </span>
+                  <CoachText text={rule} onHighlightSquare={onHighlightSquare} />
+                </div>
+              ))}
             </div>
           )}
         </div>
 
-        {/* 3 Golden Rules */}
-        <div className="outline-rules">
-          <strong>3 Rules for the {opening.shortName}</strong>
-          {opening.goldenRules.map((rule, i) => (
-            <div key={i}>
-              <span className="tabular" style={{ color: 'var(--accent)', marginRight: 6 }}>
-                {i + 1}.
-              </span>
-              <CoachText text={rule} onHighlightSquare={onHighlightSquare} />
-            </div>
-          ))}
-        </div>
-
-        {/* Variation Outline Tree */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span className="coach-slot-label">Variation Outline</span>
-            <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>
-              Hover to preview · Keys ← → ↑ ↓ · L / D / S
-            </span>
-          </div>
-          <div className="tree-wrap">{segments.map((s) => renderSegment(s, 0))}</div>
+        {/* Other Variations (compact collapsed rows) */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <span className="coach-slot-label">Other variations in {opening.shortName}</span>
+          {opening.variations
+            .filter((v) => v.id !== activeVariation.id)
+            .map((v) => {
+              const vHeat = getVariationHeat(v, store);
+              const branchNode = getBranchNode(v.id);
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  className="branch-banner"
+                  onMouseEnter={() => schedulePreview(branchNode)}
+                  onMouseLeave={() => schedulePreview(null)}
+                  onClick={() => {
+                    schedulePreview(null);
+                    if (branchNode) onSelectNode(branchNode, v.id);
+                  }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <div className="branch-banner-title">
+                      <span className={`heat-dot heat-bg-${vHeat.level}`} />
+                      <span>{v.name}</span>
+                      {v.trapBadge && <span className="trap-chip">Trap</span>}
+                    </div>
+                    <div className="branch-banner-cue">{v.spotCue}</div>
+                  </div>
+                  <span className="freq-chip">{v.frequencyLabel}</span>
+                </button>
+              );
+            })}
         </div>
       </div>
 
-      {/* Pinned Learn / Drill / Spar bar for selected variation */}
+      {/* Footer: ONE primary CTA (recommended from heat), other two as clean ghosts */}
       <div className="panel-footer">
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {activeVariation.name}
-          </div>
-          <div style={{ fontSize: 12, color: 'var(--ink-2)' }}>
-            Heat: <span className={`heat-text-${varHeat.level}`}>{HEAT_LABELS[varHeat.level]}</span> ({varHeat.score}%)
-          </div>
-        </div>
-
         <button
           type="button"
-          className={recommendedMode === 'learn' ? 'btn-primary' : 'btn-secondary'}
+          className={recommendedMode === 'learn' ? 'btn-primary' : 'btn-ghost'}
           onClick={() => onLaunchMode('learn', activeVariation.id)}
         >
           <BookOpen size={15} />
-          Learn
+          {recommendedMode === 'learn' ? 'Learn this line' : 'Learn'}
         </button>
         <button
           type="button"
-          className={recommendedMode === 'drill' ? 'btn-primary' : 'btn-secondary'}
+          className={recommendedMode === 'drill' ? 'btn-primary' : 'btn-ghost'}
           onClick={() => onLaunchMode('drill', activeVariation.id)}
         >
           <Repeat size={15} />
-          Drill
+          {recommendedMode === 'drill' ? 'Drill this line' : 'Drill'}
         </button>
         <button
           type="button"
-          className={recommendedMode === 'spar' ? 'btn-primary' : 'btn-secondary'}
+          className={recommendedMode === 'spar' ? 'btn-primary' : 'btn-ghost'}
           onClick={() => onLaunchMode('spar', activeVariation.id)}
         >
           <Swords size={15} />
-          Spar
+          {recommendedMode === 'spar' ? 'Spar this line' : 'Spar'}
         </button>
       </div>
     </>

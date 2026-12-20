@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import {
   AlertTriangle,
+  ArrowRight,
   BookOpen,
   CheckCircle2,
   ChevronLeft,
@@ -9,6 +10,7 @@ import {
   Eye,
   Flame,
   Lightbulb,
+  Lock,
   Map as MapIcon,
   Repeat,
   RotateCcw,
@@ -19,6 +21,7 @@ import {
 } from 'lucide-react';
 import type {
   BoardArrow,
+  BoardTheme,
   Color,
   CompiledMove,
   CompiledOpening,
@@ -34,6 +37,7 @@ import type {
 import {
   getCardHeatLevel,
   getDueQueue,
+  getStreakInfo,
   getVariationHeat,
   recordBlitzScore,
   reviewCard,
@@ -46,6 +50,7 @@ import { HEAT_LABELS, HeatPill } from './HeatBadge';
 import { OutlineView } from './OutlineView';
 
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+const BLITZ_UNLOCK_COUNT = 8;
 
 function normalizeFenLocal(fen: string): string {
   return fen.split(' ').slice(0, 4).join(' ');
@@ -61,9 +66,11 @@ interface PracticeStudioProps {
   openingId: string;
   variationId: string;
   mode: StudioMode;
+  boardTheme: BoardTheme;
   globalDueSession?: boolean;
   soundEnabled: boolean;
   onToggleSound: () => void;
+  onChangeBoardTheme: (theme: BoardTheme) => void;
   onChangeMode: (mode: StudioMode) => void;
   onSelectOpening: (openingId: string, variationId?: string) => void;
   onSelectVariation: (variationId: string) => void;
@@ -95,9 +102,11 @@ export function PracticeStudio({
   openingId,
   variationId,
   mode,
+  boardTheme,
   globalDueSession = false,
   soundEnabled,
   onToggleSound,
+  onChangeBoardTheme,
   onChangeMode,
   onSelectOpening,
   onSelectVariation,
@@ -111,6 +120,7 @@ export function PracticeStudio({
   const [highlightedSquare, setHighlightedSquare] = useState<Square | null>(null);
   const [correctFlash, setCorrectFlash] = useState<{ square: Square; nonce: number } | null>(null);
   const [wrongAttempt, setWrongAttempt] = useState<WrongAttempt | null>(null);
+  const [celebrateNonce, setCelebrateNonce] = useState(0);
   const flashNonceRef = useRef(1);
   const timersRef = useRef<number[]>([]);
 
@@ -125,22 +135,29 @@ export function PracticeStudio({
     return id;
   }, []);
 
+  const triggerCelebration = useCallback(() => {
+    setCelebrateNonce((n) => n + 1);
+  }, []);
+
   useEffect(() => () => clearTimers(), [clearTimers]);
 
-  // Reset flip when switching opening
   useEffect(() => {
     setFlipped(false);
   }, [opening.id]);
 
   // =========================================================================
-  // OUTLINE STATE
+  // OUTLINE STATE (with Playable Board!)
   // =========================================================================
   const [outlineNode, setOutlineNode] = useState<OutlineNode | null>(null);
   const [previewNode, setPreviewNode] = useState<OutlineNode | null>(null);
+  const [outlineOffBook, setOutlineOffBook] = useState<{
+    fen: string;
+    lastMove: { from: Square; to: Square };
+    note: string;
+  } | null>(null);
 
   useEffect(() => {
     if (mode !== 'outline') return;
-    // Select branch node of active variation
     const findBranch = (nodes: OutlineNode[]): OutlineNode | null => {
       for (const n of nodes) {
         if (n.primaryVariationId === variation.id && n.branchLabel) return n;
@@ -152,11 +169,13 @@ export function PracticeStudio({
     const found = findBranch(opening.tree) ?? opening.tree[0] ?? null;
     setOutlineNode(found);
     setPreviewNode(null);
+    setOutlineOffBook(null);
   }, [mode, opening, variation.id]);
 
   const outlineStep = useCallback(
     (delta: -1 | 1) => {
       if (mode !== 'outline') return;
+      setOutlineOffBook(null);
       const moves = variation.moves;
       if (moves.length === 0) return;
       const curPly = outlineNode?.ply ?? 0;
@@ -198,11 +217,12 @@ export function PracticeStudio({
   }, [mode, outlineStep]);
 
   // =========================================================================
-  // LEARN MODE STATE (Guided arrows -> Unaided replay -> "What now?" quiz)
+  // LEARN MODE STATE (Guided -> From memory -> "What now?" plan)
   // =========================================================================
   const [learnStage, setLearnStage] = useState<'guided' | 'recall' | 'plan'>('guided');
-  const [learnPly, setLearnPly] = useState(0); // number of moves played so far
+  const [learnPly, setLearnPly] = useState(0);
   const [learnHintOn, setLearnHintOn] = useState(false);
+  const [learnMoveMissed, setLearnMoveMissed] = useState(false);
   const [learnFeedback, setLearnFeedback] = useState<{
     tone: 'neutral' | 'good' | 'warn' | 'bad';
     title: string;
@@ -225,6 +245,7 @@ export function PracticeStudio({
       setLearnStage(stage);
       setLearnPly(0);
       setLearnHintOn(false);
+      setLearnMoveMissed(false);
       setTrapPlayback(null);
       setPlanAnswerIdx(null);
       setLearnFeedback({
@@ -235,10 +256,9 @@ export function PracticeStudio({
             ? targetVar.moves[0]?.isStudentMove
               ? targetVar.moves[0].why
               : `Watch how the opponent starts (${targetVar.spotCue}).`
-            : 'Replay the full variation on your own to lock it in.',
+            : 'Replay the full line on your own to lock it in.',
       });
 
-      // If opponent moves first (Black repertoire), auto-play ply 1 after brief pause
       if (targetVar.moves[0] && !targetVar.moves[0].isStudentMove) {
         schedule(() => {
           setLearnPly(1);
@@ -307,7 +327,7 @@ export function PracticeStudio({
   );
 
   // =========================================================================
-  // DRILL MODE STATE (FSRS Active Recall + ~1-in-5 Idea Check)
+  // DRILL MODE STATE (FSRS Active Recall + readable Why hold + side grouping)
   // =========================================================================
   const [drillQueue, setDrillQueue] = useState<DrillCardItem[]>([]);
   const [drillIdx, setDrillIdx] = useState(0);
@@ -315,6 +335,7 @@ export function PracticeStudio({
   const [drillHintUsed, setDrillHintUsed] = useState(false);
   const [drillCardStartMs, setDrillCardStartMs] = useState(Date.now());
   const [drillIdeaSolved, setDrillIdeaSolved] = useState(false);
+  const [drillWaitingAdvance, setDrillWaitingAdvance] = useState(false);
   const [drillStepFen, setDrillStepFen] = useState<string | null>(null);
   const [drillLastMove, setDrillLastMove] = useState<{ from: Square; to: Square } | null>(null);
   const [drillFeedback, setDrillFeedback] = useState<{
@@ -346,6 +367,7 @@ export function PracticeStudio({
     };
 
     if (globalDueSession) {
+      // Already grouped by side (White first, then Black) inside getDueQueue!
       const due = getDueQueue(repertoire, store).slice(0, 14);
       for (const d of due) {
         const op = repertoire.openingById[d.openingId];
@@ -355,7 +377,6 @@ export function PracticeStudio({
         if (idx !== -1) pushFromMove(op, v, idx);
       }
     } else {
-      // Drill the selected variation (prioritizing due cards, then all student moves in the variation)
       const dueInVar = new Set(
         getDueQueue(repertoire, store, { openingId: opening.id, variationId: variation.id }).map(
           (d) => d.cardId
@@ -365,7 +386,6 @@ export function PracticeStudio({
         .map((m, idx) => (m.isStudentMove ? idx : -1))
         .filter((i) => i !== -1);
 
-      // Put due moves first, then remaining moves in sequence
       const ordered = [
         ...studentIndices.filter((i) =>
           dueInVar.has(makeCardIdLocal(opening.id, opening.side, variation.moves[i].beforeKey))
@@ -388,11 +408,11 @@ export function PracticeStudio({
       clearTimers();
       setDrillAttempts(0);
       setDrillHintUsed(false);
+      setDrillWaitingAdvance(false);
       setDrillIdeaSolved(!item?.askIdeaCheck);
       setDrillCardStartMs(Date.now());
       if (!item) return;
 
-      // Animate opponent's preceding move smoothly when available
       if (item.prevMove) {
         setDrillStepFen(item.prevMove.beforeFen);
         setDrillLastMove(null);
@@ -400,7 +420,7 @@ export function PracticeStudio({
           setDrillStepFen(item.move.beforeFen);
           setDrillLastMove({ from: item.prevMove!.from, to: item.prevMove!.to });
           playSound('move', 0.28);
-        }, 280);
+        }, 260);
       } else {
         setDrillStepFen(item.move.beforeFen);
         setDrillLastMove(null);
@@ -409,7 +429,7 @@ export function PracticeStudio({
       if (item.askIdeaCheck && item.move.ideaCheck) {
         setDrillFeedback({
           tone: 'neutral',
-          title: 'Idea Check — Tap a square',
+          title: 'Idea Check — Tap a square on the board',
           body: item.move.ideaCheck.prompt,
         });
       } else {
@@ -417,7 +437,7 @@ export function PracticeStudio({
           tone: 'neutral',
           title: `${item.opening.shortName} · ${item.variation.name}`,
           body: item.prevMove
-            ? `Opponent played ${item.prevMove.san}. Find your book move.`
+            ? `Opponent played ${item.prevMove.san}. Play your book move.`
             : 'Play the opening move.',
         });
       }
@@ -430,6 +450,29 @@ export function PracticeStudio({
     heatUps: Array<{ san: string; opening: string; from: HeatLevel; to: HeatLevel }>;
     watchMove: { san: string; why: string } | null;
   }>({ clean: 0, heatUps: [], watchMove: null });
+
+  const advanceDrillCard = useCallback(
+    (queue: DrillCardItem[], currentIdx: number) => {
+      clearTimers();
+      setDrillWaitingAdvance(false);
+      const nextIdx = currentIdx + 1;
+      if (nextIdx >= queue.length) {
+        setDrillDoneSummary({
+          total: queue.length,
+          cleanFirstTry: drillStatsRef.current.clean,
+          heatUps: drillStatsRef.current.heatUps,
+          watchMove: drillStatsRef.current.watchMove,
+        });
+        if (drillStatsRef.current.heatUps.length > 0) {
+          triggerCelebration();
+        }
+      } else {
+        setDrillIdx(nextIdx);
+        presentDrillCard(queue[nextIdx]);
+      }
+    },
+    [clearTimers, presentDrillCard, triggerCelebration]
+  );
 
   const startDrillSession = useCallback(() => {
     const queue = buildDrillQueue();
@@ -448,8 +491,14 @@ export function PracticeStudio({
   }, [mode, opening.id, variation.id, globalDueSession]);
 
   // =========================================================================
-  // 60s BLITZ STATE
+  // 60s BLITZ STATE (Learned cards ONLY, locked until 8 learned, grouped by side)
   // =========================================================================
+  const learnedCardsCount = useMemo(
+    () => Object.values(store.reviews).filter((r) => r.attempts > 0).length,
+    [store.reviews]
+  );
+  const blitzUnlocked = learnedCardsCount >= BLITZ_UNLOCK_COUNT;
+
   const [blitzActive, setBlitzActive] = useState(false);
   const [blitzSeconds, setBlitzSeconds] = useState(60);
   const [blitzScore, setBlitzScore] = useState(0);
@@ -457,16 +506,19 @@ export function PracticeStudio({
   const [blitzMaxCombo, setBlitzMaxCombo] = useState(0);
   const [blitzCorrect, setBlitzCorrect] = useState(0);
   const [blitzMisses, setBlitzMisses] = useState(0);
-  const [blitzPool, setBlitzPool] = useState<DrillCardItem[]>([]);
-  const [blitzCurrent, setBlitzCurrent] = useState<DrillCardItem | null>(null);
+  const [blitzQueue, setBlitzQueue] = useState<DrillCardItem[]>([]);
+  const [blitzPtr, setBlitzPtr] = useState(0);
   const [blitzFen, setBlitzFen] = useState(START_FEN);
   const [blitzLastMove, setBlitzLastMove] = useState<{ from: Square; to: Square } | null>(null);
-  const [blitzNote, setBlitzNote] = useState('Hit Start to run 60 seconds of rapid-fire opening reps.');
+  const [blitzNote, setBlitzNote] = useState('Hit Start to run 60 seconds of rapid recall from your learned moves.');
   const [blitzFinished, setBlitzFinished] = useState(false);
   const [comboPopKey, setComboPopKey] = useState(0);
 
-  const buildBlitzPool = useCallback((): DrillCardItem[] => {
-    const pool: DrillCardItem[] = [];
+  const blitzCurrent = blitzActive ? blitzQueue[blitzPtr % Math.max(1, blitzQueue.length)] ?? null : null;
+
+  const buildBlitzQueue = useCallback((): DrillCardItem[] => {
+    const whitePool: DrillCardItem[] = [];
+    const blackPool: DrillCardItem[] = [];
     const seen = new Set<string>();
     const learnedIds = new Set(
       Object.values(store.reviews)
@@ -474,15 +526,14 @@ export function PracticeStudio({
         .map((r) => r.cardId)
     );
 
-    const addOpening = (op: CompiledOpening, onlyLearned: boolean) => {
+    for (const op of repertoire.openings) {
       for (const v of op.variations) {
         v.moves.forEach((mv, idx) => {
           if (!mv.isStudentMove) return;
           const cardId = makeCardIdLocal(op.id, op.side, mv.beforeKey);
-          if (onlyLearned && !learnedIds.has(cardId)) return;
-          if (seen.has(cardId)) return;
+          if (!learnedIds.has(cardId) || seen.has(cardId)) return;
           seen.add(cardId);
-          pool.push({
+          const item: DrillCardItem = {
             cardId,
             opening: op,
             variation: v,
@@ -490,37 +541,40 @@ export function PracticeStudio({
             prevMove: idx > 0 ? v.moves[idx - 1] : null,
             heatBefore: getCardHeatLevel(store.reviews[cardId]),
             askIdeaCheck: false,
-          });
+          };
+          if (op.side === 'w') whitePool.push(item);
+          else blackPool.push(item);
         });
       }
+    }
+
+    // Shuffle within each color so the board flips at most ONCE!
+    const shuffle = (arr: DrillCardItem[]) => {
+      const a = [...arr];
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
     };
 
-    repertoire.openings.forEach((op) => addOpening(op, true));
-    if (pool.length < 8) {
-      // Include current opening + starter openings so Blitz works even on day 1
-      addOpening(opening, false);
-      repertoire.openings.filter((o) => o.starter).forEach((o) => addOpening(o, false));
-    }
-    return pool;
-  }, [repertoire, store.reviews, opening]);
+    return [...shuffle(whitePool), ...shuffle(blackPool)];
+  }, [repertoire, store.reviews]);
 
-  const pickNextBlitzCard = useCallback(
-    (pool: DrillCardItem[], avoidId?: string) => {
-      if (pool.length === 0) return;
-      const candidates = pool.length > 1 ? pool.filter((p) => p.cardId !== avoidId) : pool;
-      const next = candidates[Math.floor(Math.random() * candidates.length)];
-      setBlitzCurrent(next);
-      setBlitzFen(next.move.beforeFen);
-      setBlitzLastMove(next.prevMove ? { from: next.prevMove.from, to: next.prevMove.to } : null);
-      setBlitzNote(`${next.opening.shortName} · ${next.variation.name}`);
-    },
-    []
-  );
+  const showBlitzItem = useCallback((item: DrillCardItem | undefined) => {
+    if (!item) return;
+    setBlitzFen(item.move.beforeFen);
+    setBlitzLastMove(item.prevMove ? { from: item.prevMove.from, to: item.prevMove.to } : null);
+    setBlitzNote(`${item.opening.shortName} · ${item.variation.name}`);
+  }, []);
 
   const startBlitz = useCallback(() => {
+    if (!blitzUnlocked) return;
     clearTimers();
-    const pool = buildBlitzPool();
-    setBlitzPool(pool);
+    const queue = buildBlitzQueue();
+    if (queue.length === 0) return;
+    setBlitzQueue(queue);
+    setBlitzPtr(0);
     setBlitzActive(true);
     setBlitzFinished(false);
     setBlitzSeconds(60);
@@ -529,8 +583,8 @@ export function PracticeStudio({
     setBlitzMaxCombo(0);
     setBlitzCorrect(0);
     setBlitzMisses(0);
-    pickNextBlitzCard(pool);
-  }, [clearTimers, buildBlitzPool, pickNextBlitzCard]);
+    showBlitzItem(queue[0]);
+  }, [blitzUnlocked, clearTimers, buildBlitzQueue, showBlitzItem]);
 
   useEffect(() => {
     if (!blitzActive || mode !== 'blitz') return;
@@ -550,6 +604,9 @@ export function PracticeStudio({
 
   useEffect(() => {
     if (blitzFinished && blitzScore > 0) {
+      if (blitzScore > store.blitzHighScore) {
+        triggerCelebration();
+      }
       onUpdateStore((prev) => recordBlitzScore(prev, blitzScore));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -562,7 +619,7 @@ export function PracticeStudio({
   }, [mode]);
 
   // =========================================================================
-  // SPAR MODE STATE (Weighted 700-Elo Opponent + Hidden Line Quiz + Off-Book)
+  // SPAR MODE STATE
   // =========================================================================
   const [sparFen, setSparFen] = useState(START_FEN);
   const [sparLastMove, setSparLastMove] = useState<{ from: Square; to: Square } | null>(null);
@@ -577,7 +634,7 @@ export function PracticeStudio({
   }>({
     tone: 'neutral',
     title: 'Sparring a 700-Elo opponent',
-    body: 'Line name is hidden. Read their moves, spot traps, and stay sharp even after they go off book.',
+    body: 'Line name is hidden. Read their moves, spot traps, and stay sharp even after they leave book.',
   });
   const [sparActiveVarIds, setSparActiveVarIds] = useState<string[]>([]);
   const [sparQuiz, setSparQuiz] = useState<{
@@ -640,20 +697,20 @@ export function PracticeStudio({
           setSparOffBookPlies(nextOff);
           if (nextOff >= 6 || g.isGameOver()) {
             setSparComplete(true);
+            triggerCelebration();
             setSparStatus({
               tone: 'good',
               title: 'Opening survived — well played',
-              body: `You navigated the opening and played ${nextOff} off-book moves cleanly.`,
+              body: `You handled the opening and played ${nextOff} off-book moves cleanly.`,
             });
           } else {
             setSparStatus({
               tone: 'warn',
-              title: `They went off book with ${mv.san}`,
-              body: reply.comment ?? 'What did that move forget to do? Develop, protect hanging pieces, or punish the mistake.',
+              title: `They left book with ${mv.san}`,
+              body: reply.comment ?? 'What did that move forget to do? Develop, protect loose pieces, or punish the mistake.',
             });
           }
         } else {
-          // Trigger "Which line is this?" quiz once narrowed to a single variation
           if (!quizAlreadyDone && nextVars.length === 1 && opening.variations.length >= 2) {
             const quiz = getBranchQuiz(opening, nextVars[0]);
             if (quiz) {
@@ -671,7 +728,7 @@ export function PracticeStudio({
         }
       }, 380);
     },
-    [opening, store, schedule]
+    [opening, store, schedule, triggerCelebration]
   );
 
   const startSpar = useCallback(() => {
@@ -709,7 +766,7 @@ export function PracticeStudio({
   }, [mode, opening.id]);
 
   // =========================================================================
-  // UNIFIED MOVE HANDLER FOR ACTIVE BOARD
+  // UNIFIED MOVE HANDLER
   // =========================================================================
   const triggerCorrectFlash = (sq: Square) => {
     setCorrectFlash({ square: sq, nonce: ++flashNonceRef.current });
@@ -720,8 +777,52 @@ export function PracticeStudio({
     playSound('wrong');
   };
 
+  const applyReviewAndCheckDailyGoal = (
+    params: Parameters<typeof reviewCard>[1]
+  ) => {
+    onUpdateStore((prev) => {
+      const beforeReps = getStreakInfo(prev).todayReps;
+      const next = reviewCard(prev, params);
+      const afterReps = getStreakInfo(next).todayReps;
+      if (beforeReps < 5 && afterReps >= 5) {
+        triggerCelebration();
+      }
+      return next;
+    });
+  };
+
   const handleBoardMove = (from: Square, to: Square, promotion?: string) => {
     const uci = `${from}${to}${promotion ?? ''}`;
+
+    // --- OUTLINE PLAYABLE BOARD ---
+    if (mode === 'outline') {
+      const baseFen = outlineOffBook?.fen ?? outlineNode?.afterFen ?? START_FEN;
+      const g = new Chess(baseFen);
+      const played = g.move({ from, to, promotion });
+      if (!played) return;
+
+      // Check if this move matches a child of the current outlineNode (or root if none)
+      const candidates = outlineOffBook ? [] : outlineNode ? outlineNode.children : opening.tree;
+      const matchingChild = candidates.find((c) => c.uci === uci);
+      if (matchingChild) {
+        playSound(played.captured ? 'capture' : 'move', 0.3);
+        setOutlineOffBook(null);
+        setOutlineNode(matchingChild);
+        if (!matchingChild.variationIds.includes(variation.id)) {
+          onSelectVariation(matchingChild.primaryVariationId);
+        }
+        return;
+      }
+
+      // Off-book exploration — calm neutral preview, no penalty, no SRS write
+      playSound(played.captured ? 'capture' : 'move', 0.26);
+      setOutlineOffBook({
+        fen: g.fen(),
+        lastMove: { from, to },
+        note: `${played.san} isn’t in your ${opening.shortName} book yet. Keep exploring freely, or click Back to book.`,
+      });
+      return;
+    }
 
     // --- LEARN MODE ---
     if (mode === 'learn' && !trapPlayback && learnStage !== 'plan') {
@@ -731,38 +832,40 @@ export function PracticeStudio({
       if (uci === expected.uci) {
         playSound('correct');
         triggerCorrectFlash(to);
+
+        // Accurate grading on From-Memory pass!
+        if (learnStage === 'recall') {
+          const grade: ReviewGrade = learnMoveMissed ? 'again' : learnHintOn ? 'hard' : 'good';
+          applyReviewAndCheckDailyGoal({
+            cardId: makeCardIdLocal(opening.id, opening.side, expected.beforeKey),
+            openingId: opening.id,
+            variationId: variation.id,
+            side: opening.side,
+            positionKey: expected.beforeKey,
+            grade,
+          });
+        }
+
         setLearnHintOn(false);
+        setLearnMoveMissed(false);
         const nextPly = learnPly + 1;
         setLearnPly(nextPly);
-
-        // Update SRS lightly on recall pass
-        if (learnStage === 'recall') {
-          onUpdateStore((prev) =>
-            reviewCard(prev, {
-              cardId: makeCardIdLocal(opening.id, opening.side, expected.beforeKey),
-              openingId: opening.id,
-              variationId: variation.id,
-              side: opening.side,
-              positionKey: expected.beforeKey,
-              grade: 'good',
-            })
-          );
-        }
 
         if (nextPly >= variation.moves.length) {
           if (learnStage === 'guided') {
             setLearnFeedback({
               tone: 'good',
               title: 'Guided pass done!',
-              body: 'Now play those exact moves unaided without arrows to lock the line into memory.',
+              body: 'Now play those exact moves from memory without arrows to lock the line in.',
             });
-            schedule(() => startLearnStage('recall', variation), 950);
+            schedule(() => startLearnStage('recall', variation), 1000);
           } else {
+            triggerCelebration();
             setLearnStage('plan');
             setLearnFeedback({
               tone: 'good',
-              title: 'Line locked in! What now?',
-              body: 'You reached the end of the opening. Lock in your middlegame plan below.',
+              title: 'Line locked in from memory!',
+              body: 'You reached the end of the opening. Check your middlegame plan below.',
             });
           }
           return;
@@ -781,8 +884,9 @@ export function PracticeStudio({
             setLearnPly(afterOppPly);
             if (afterOppPly >= variation.moves.length) {
               if (learnStage === 'guided') {
-                schedule(() => startLearnStage('recall', variation), 700);
+                schedule(() => startLearnStage('recall', variation), 750);
               } else {
+                triggerCelebration();
                 setLearnStage('plan');
               }
             } else {
@@ -796,7 +900,7 @@ export function PracticeStudio({
                 body:
                   learnStage === 'guided'
                     ? nextStudent.why
-                    : 'Your turn — recall the book response.',
+                    : 'Your turn — play the book response from memory.',
                 watchOut: learnStage === 'guided' ? nextStudent.watchOut : undefined,
               });
             }
@@ -805,20 +909,21 @@ export function PracticeStudio({
         return;
       }
 
-      // Check sound alternative
+      // Sound alternative: neutral amber nudge, NO shake, NO wrong sound!
       const alt = expected.acceptableAlternatives.find((a) => a.uci === uci);
       if (alt) {
-        triggerWrongShake(from, to);
+        playSound('move', 0.24);
         setLearnFeedback({
           tone: 'warn',
-          title: `${alt.san} is a sound move, just a different line`,
-          body: `For the ${variation.name}, look for ${learnStage === 'guided' ? expected.san : 'the book move'}.`,
+          title: `${alt.san} is a sound move — just a different line`,
+          body: `No penalty. For ${variation.name}, look for ${learnStage === 'guided' ? expected.san : 'the book move'}.`,
         });
         return;
       }
 
       triggerWrongShake(from, to);
       setLearnHintOn(true);
+      setLearnMoveMissed(true);
       setLearnFeedback({
         tone: 'bad',
         title: 'Not quite — check the idea',
@@ -831,25 +936,26 @@ export function PracticeStudio({
     // --- DRILL MODE ---
     if (mode === 'drill') {
       const card = drillQueue[drillIdx];
-      if (!card || !drillIdeaSolved) return;
+      if (!card || !drillIdeaSolved || drillWaitingAdvance) return;
 
       if (uci === card.move.uci) {
-        playSound('correct');
-        triggerCorrectFlash(to);
-        setDrillStepFen(card.move.afterFen);
-        setDrillLastMove({ from, to });
-
         const elapsedSec = (Date.now() - drillCardStartMs) / 1000;
         let grade: ReviewGrade = 'good';
         if (drillAttempts > 0) grade = 'again';
         else if (drillHintUsed || elapsedSec > 10) grade = 'hard';
         else if (elapsedSec < 2.2) grade = 'easy';
 
+        playSound('correct', 0.38, drillStatsRef.current.clean);
+        triggerCorrectFlash(to);
+        setDrillStepFen(card.move.afterFen);
+        setDrillLastMove({ from, to });
+
         if (drillAttempts === 0 && !drillHintUsed) {
           drillStatsRef.current.clean += 1;
         }
 
         onUpdateStore((prev) => {
+          const beforeReps = getStreakInfo(prev).todayReps;
           const next = reviewCard(prev, {
             cardId: card.cardId,
             openingId: card.opening.id,
@@ -867,6 +973,9 @@ export function PracticeStudio({
               to: afterLevel,
             });
           }
+          if (beforeReps < 5 && getStreakInfo(next).todayReps >= 5) {
+            triggerCelebration();
+          }
           return next;
         });
 
@@ -876,30 +985,20 @@ export function PracticeStudio({
           body: card.move.why,
         });
 
-        schedule(() => {
-          const nextIdx = drillIdx + 1;
-          if (nextIdx >= drillQueue.length) {
-            setDrillDoneSummary({
-              total: drillQueue.length,
-              cleanFirstTry: drillStatsRef.current.clean,
-              heatUps: drillStatsRef.current.heatUps,
-              watchMove: drillStatsRef.current.watchMove,
-            });
-          } else {
-            setDrillIdx(nextIdx);
-            presentDrillCard(drillQueue[nextIdx]);
-          }
-        }, 420);
+        // Fast auto-advance on Easy (<2.2s); hold 1.7s on Good/Hard/Again so "Why" is readable (with instant Next button)
+        const holdMs = grade === 'easy' ? 450 : 1700;
+        setDrillWaitingAdvance(true);
+        schedule(() => advanceDrillCard(drillQueue, drillIdx), holdMs);
         return;
       }
 
-      // Check acceptable alternative — NO penalty!
+      // Sound alternative: neutral amber nudge, NO shake, NO wrong sound, NO penalty!
       const alt = card.move.acceptableAlternatives.find((a) => a.uci === uci);
       if (alt) {
-        triggerWrongShake(from, to);
+        playSound('move', 0.24);
         setDrillFeedback({
           tone: 'warn',
-          title: `Good move (${alt.san}), but a different line`,
+          title: `Good move (${alt.san}), just a different line`,
           body: `No penalty. Find the move from ${card.opening.shortName}.`,
         });
         return;
@@ -912,18 +1011,15 @@ export function PracticeStudio({
 
       if (nextAttempts === 1) {
         drillStatsRef.current.watchMove = { san: card.move.san, why: card.move.why };
-        // Record lapse immediately & re-queue 3 cards later
-        onUpdateStore((prev) =>
-          reviewCard(prev, {
-            cardId: card.cardId,
-            openingId: card.opening.id,
-            variationId: card.variation.id,
-            side: card.opening.side,
-            positionKey: card.move.beforeKey,
-            grade: 'again',
-            mistakeUci: uci,
-          })
-        );
+        applyReviewAndCheckDailyGoal({
+          cardId: card.cardId,
+          openingId: card.opening.id,
+          variationId: card.variation.id,
+          side: card.opening.side,
+          positionKey: card.move.beforeKey,
+          grade: 'again',
+          mistakeUci: uci,
+        });
         setDrillQueue((q) => {
           const copy = [...q];
           const insertAt = Math.min(copy.length, drillIdx + 4);
@@ -941,7 +1037,7 @@ export function PracticeStudio({
           tone: 'bad',
           title: `Book move is ${card.move.san}`,
           body: card.move.why,
-          arrows: [{ from: card.move.from, to: card.move.to, kind: 'plan' }],
+          arrows: [{ from: card.move.from, to: card.move.to, kind: 'play' }],
         });
       }
       return;
@@ -950,9 +1046,9 @@ export function PracticeStudio({
     // --- 60s BLITZ MODE ---
     if (mode === 'blitz' && blitzActive && blitzCurrent) {
       if (uci === blitzCurrent.move.uci) {
-        playSound('correct');
-        triggerCorrectFlash(to);
         const nextCombo = blitzCombo + 1;
+        playSound('correct', 0.38, nextCombo);
+        triggerCorrectFlash(to);
         setBlitzCombo(nextCombo);
         setBlitzMaxCombo((m) => Math.max(m, nextCombo));
         setBlitzCorrect((c) => c + 1);
@@ -960,14 +1056,17 @@ export function PracticeStudio({
         setComboPopKey((k) => k + 1);
         setBlitzFen(blitzCurrent.move.afterFen);
         setBlitzLastMove({ from, to });
-        schedule(() => pickNextBlitzCard(blitzPool, blitzCurrent.cardId), 240);
+        const nextPtr = blitzPtr + 1;
+        schedule(() => {
+          setBlitzPtr(nextPtr);
+          showBlitzItem(blitzQueue[nextPtr % blitzQueue.length]);
+        }, 240);
       } else {
         triggerWrongShake(from, to);
         setBlitzCombo(0);
         setBlitzMisses((m) => m + 1);
         setBlitzSeconds((s) => Math.max(0, s - 2));
-        setBlitzNote(`Miss (−2s): Book move was ${blitzCurrent.move.san}. Queued for your next Drill.`);
-        // Put missed card into due queue without smashing stability if already scheduled
+        setBlitzNote(`Miss (−2s): Book move was ${blitzCurrent.move.san}. Added to your next Drill.`);
         onUpdateStore((prev) =>
           reviewCard(prev, {
             cardId: blitzCurrent.cardId,
@@ -1014,21 +1113,20 @@ export function PracticeStudio({
           return;
         }
 
-        // Check sound alternative
+        // Sound alternative: neutral amber nudge, NO shake, NO wrong sound!
         const altMatch = bookEdges.find((e) =>
           e.acceptableAlternatives.some((a) => a.uci === uci)
         );
         if (altMatch) {
-          triggerWrongShake(from, to);
+          playSound('move', 0.24);
           setSparStatus({
             tone: 'warn',
-            title: `${played.san} is playable, but off our line`,
-            body: `Try the ${opening.shortName} repertoire move instead.`,
+            title: `${played.san} is playable — just off our line`,
+            body: `No penalty. Try the ${opening.shortName} repertoire move instead.`,
           });
           return;
         }
 
-        // Missed book move during Spar
         triggerWrongShake(from, to);
         const expected = bookEdges[0];
         if (!sparFirstMiss) {
@@ -1039,7 +1137,11 @@ export function PracticeStudio({
             why: expected.why,
           });
         }
-        setSparHintArrows(expected.threatArrows.length > 0 ? expected.threatArrows : [{ from: expected.uci.slice(0, 2), to: expected.uci.slice(2, 4), kind: 'plan' }]);
+        setSparHintArrows(
+          expected.threatArrows.length > 0
+            ? expected.threatArrows
+            : [{ from: expected.uci.slice(0, 2), to: expected.uci.slice(2, 4), kind: 'play' }]
+        );
         setSparStatus({
           tone: 'bad',
           title: `${played.san} leaves book — try ${expected.san}`,
@@ -1048,7 +1150,6 @@ export function PracticeStudio({
         return;
       }
 
-      // Off-book sparring continuation
       playSound(played.captured ? 'capture' : 'move');
       const nextFen = g.fen();
       setSparFen(nextFen);
@@ -1057,6 +1158,7 @@ export function PracticeStudio({
       setSparHintArrows([]);
       if (g.isGameOver()) {
         setSparComplete(true);
+        triggerCelebration();
         setSparStatus({
           tone: 'good',
           title: 'Game over!',
@@ -1068,7 +1170,7 @@ export function PracticeStudio({
     }
   };
 
-  // Idea Check square tap handler (Drill mode)
+  // Idea Check square tap handler
   const handleSquareTap = (sq: Square) => {
     if (mode !== 'drill') return;
     const card = drillQueue[drillIdx];
@@ -1098,7 +1200,7 @@ export function PracticeStudio({
   };
 
   // =========================================================================
-  // COMPUTE BOARD PROPS FOR CURRENT MODE (Board stays pixel-identical!)
+  // COMPUTE BOARD PROPS (Board position & size NEVER change!)
   // =========================================================================
   const boardView = useMemo(() => {
     const baseOrientation: Color =
@@ -1115,14 +1217,37 @@ export function PracticeStudio({
       : baseOrientation;
 
     if (mode === 'outline') {
+      if (outlineOffBook) {
+        return {
+          fen: outlineOffBook.fen,
+          orientation,
+          interactive: true,
+          allowedColor: 'both' as const,
+          lastMove: outlineOffBook.lastMove,
+          arrows: [] as BoardArrow[],
+          previewGhost: false,
+          squareTapMode: false,
+          headerTitle: opening.shortName,
+          headerSub: 'Off-book preview',
+          comboLevel: 0 as const,
+        };
+      }
+
       const node = previewNode ?? outlineNode;
+      // Opponent arrows ALWAYS render as threat (dashed crimson); student aim arrows render as light idea arrows!
       const arrows: BoardArrow[] = node
-        ? [...node.arrows, ...node.threatArrows].slice(0, 3)
+        ? [
+            ...node.arrows.map<BoardArrow>((a) => ({
+              ...a,
+              kind: !node.isStudentMove ? 'threat' : 'idea',
+            })),
+            ...node.threatArrows,
+          ].slice(0, 3)
         : [];
       return {
         fen: node?.afterFen ?? opening.signatureFen,
         orientation,
-        interactive: false,
+        interactive: true,
         allowedColor: 'both' as const,
         lastMove: node ? { from: node.uci.slice(0, 2), to: node.uci.slice(2, 4) } : null,
         arrows,
@@ -1155,12 +1280,14 @@ export function PracticeStudio({
       const fen = prevMove ? prevMove.afterFen : START_FEN;
       const arrows: BoardArrow[] = [];
       if (learnStage === 'guided' && curMove?.isStudentMove) {
-        arrows.push({ from: curMove.from, to: curMove.to, kind: 'plan' });
-        if (curMove.arrows.length > 0 && curMove.arrows[0].from !== curMove.from) {
-          arrows.push(curMove.arrows[0]);
+        // Primary move arrow = 'play', secondary target/aim arrow = 'idea'
+        arrows.push({ from: curMove.from, to: curMove.to, kind: 'play' });
+        const secondary = curMove.arrows.find((a) => a.from !== curMove.from || a.to !== curMove.to);
+        if (secondary) {
+          arrows.push({ ...secondary, kind: 'idea' });
         }
       } else if (learnHintOn && curMove?.isStudentMove) {
-        arrows.push({ from: curMove.from, to: curMove.to, kind: 'plan' });
+        arrows.push({ from: curMove.from, to: curMove.to, kind: 'play' });
       }
       if (learnFeedback?.threatArrows) {
         arrows.push(...learnFeedback.threatArrows);
@@ -1185,7 +1312,7 @@ export function PracticeStudio({
       const card = drillQueue[drillIdx];
       const arrows: BoardArrow[] = [];
       if (drillHintUsed && card) {
-        arrows.push({ from: card.move.from, to: card.move.to, kind: 'plan' });
+        arrows.push({ from: card.move.from, to: card.move.to, kind: 'play' });
       }
       if (drillFeedback?.arrows) {
         arrows.push(...drillFeedback.arrows);
@@ -1193,30 +1320,32 @@ export function PracticeStudio({
       return {
         fen: drillStepFen ?? card?.move.beforeFen ?? opening.signatureFen,
         orientation,
-        interactive: Boolean(card) && !drillDoneSummary,
+        interactive: Boolean(card) && !drillDoneSummary && !drillWaitingAdvance,
         allowedColor: card?.opening.side ?? opening.side,
         lastMove: drillLastMove,
         arrows: arrows.slice(0, 3),
         previewGhost: false,
         squareTapMode: Boolean(card && card.askIdeaCheck && !drillIdeaSolved),
         headerTitle: card?.opening.shortName ?? opening.shortName,
-        headerSub: globalDueSession ? `Due Reps (${Math.min(drillIdx + 1, drillQueue.length)}/${drillQueue.length})` : variation.name,
+        headerSub: globalDueSession
+          ? `Due Reps (${Math.min(drillIdx + 1, drillQueue.length)}/${drillQueue.length})`
+          : variation.name,
         comboLevel: 0 as const,
       };
     }
 
     if (mode === 'blitz') {
       return {
-        fen: blitzFen,
+        fen: blitzActive ? blitzFen : opening.signatureFen,
         orientation,
         interactive: blitzActive && Boolean(blitzCurrent),
         allowedColor: blitzCurrent?.opening.side ?? opening.side,
-        lastMove: blitzLastMove,
+        lastMove: blitzActive ? blitzLastMove : null,
         arrows: [],
         previewGhost: false,
         squareTapMode: false,
         headerTitle: blitzCurrent?.opening.shortName ?? '60s Blitz',
-        headerSub: blitzActive ? `Combo ×${blitzCombo}` : 'Ready',
+        headerSub: blitzActive ? `Combo ×${blitzCombo}` : blitzUnlocked ? 'Ready' : `${learnedCardsCount}/${BLITZ_UNLOCK_COUNT} learned`,
         comboLevel: blitzActive ? comboToGlowLevel(blitzCombo) : (0 as const),
       };
     }
@@ -1232,9 +1361,10 @@ export function PracticeStudio({
       previewGhost: false,
       squareTapMode: false,
       headerTitle: opening.shortName,
-      headerSub: sparQuizDone && sparActiveVarIds.length === 1
-        ? opening.variations.find((v) => v.id === sparActiveVarIds[0])?.name ?? 'Sparring'
-        : 'Hidden variation · Read the board',
+      headerSub:
+        sparQuizDone && sparActiveVarIds.length === 1
+          ? opening.variations.find((v) => v.id === sparActiveVarIds[0])?.name ?? 'Sparring'
+          : 'Hidden line · Read the board',
       comboLevel: 0 as const,
     };
   }, [
@@ -1242,6 +1372,7 @@ export function PracticeStudio({
     opening,
     variation,
     flipped,
+    outlineOffBook,
     previewNode,
     outlineNode,
     trapPlayback,
@@ -1256,6 +1387,7 @@ export function PracticeStudio({
     drillStepFen,
     drillLastMove,
     drillDoneSummary,
+    drillWaitingAdvance,
     drillIdeaSolved,
     globalDueSession,
     blitzFen,
@@ -1263,6 +1395,8 @@ export function PracticeStudio({
     blitzCurrent,
     blitzLastMove,
     blitzCombo,
+    blitzUnlocked,
+    learnedCardsCount,
     sparFen,
     sparComplete,
     sparQuiz,
@@ -1283,13 +1417,20 @@ export function PracticeStudio({
       const posKey = normalizeFenLocal(sparFen);
       const book = opening.positions[posKey]?.find((e) => e.isStudentMove);
       if (book) {
-        setSparHintArrows([{ from: book.uci.slice(0, 2), to: book.uci.slice(2, 4), kind: 'plan' }]);
+        setSparHintArrows([{ from: book.uci.slice(0, 2), to: book.uci.slice(2, 4), kind: 'play' }]);
         setSparStatus({ tone: 'neutral', title: `Hint: ${book.san}`, body: book.why });
       }
     }
   };
 
   const currentLearnMove = variation.moves[learnPly];
+
+  // Next variation helper for seamless progression after finishing a Learn line
+  const nextVariation = useMemo(() => {
+    const idx = opening.variations.findIndex((v) => v.id === variation.id);
+    if (idx === -1 || opening.variations.length <= 1) return null;
+    return opening.variations[(idx + 1) % opening.variations.length];
+  }, [opening.variations, variation.id]);
 
   return (
     <div className="studio-layout">
@@ -1305,10 +1446,20 @@ export function PracticeStudio({
           <HeatPill level={varHeat.level} score={varHeat.score} />
         </div>
 
-        <div className={`board-stage ${boardView.comboLevel > 0 ? `combo-${boardView.comboLevel}` : ''}`}>
+        <div
+          key={`stage-${celebrateNonce}`}
+          className={[
+            'board-stage',
+            boardView.comboLevel > 0 ? `combo-${boardView.comboLevel}` : '',
+            celebrateNonce > 0 ? 'celebrate-sweep' : '',
+          ]
+            .filter(Boolean)
+            .join(' ')}
+        >
           <ChessBoard
             fen={boardView.fen}
             orientation={boardView.orientation}
+            theme={boardTheme}
             interactive={boardView.interactive}
             allowedColor={boardView.allowedColor}
             lastMove={boardView.lastMove}
@@ -1349,7 +1500,10 @@ export function PracticeStudio({
                 if (mode === 'drill') startDrillSession();
                 if (mode === 'spar') startSpar();
                 if (mode === 'blitz') startBlitz();
-                if (mode === 'outline' && opening.tree[0]) setOutlineNode(opening.tree[0]);
+                if (mode === 'outline') {
+                  setOutlineOffBook(null);
+                  if (opening.tree[0]) setOutlineNode(opening.tree[0]);
+                }
               }}
               title="Restart"
             >
@@ -1359,6 +1513,28 @@ export function PracticeStudio({
           </div>
 
           <div className="board-controls-group">
+            {/* 1-click Board Theme Swatches: Chess.com Green, Tournament Walnut, Slate */}
+            <div className="theme-swatches" role="group" aria-label="Board theme">
+              {(
+                [
+                  ['green', 'Chess.com Green', 'linear-gradient(135deg, #ebecd0 50%, #739552 50%)'],
+                  ['walnut', 'Tournament Walnut', 'linear-gradient(135deg, #ebd7b2 50%, #a67c52 50%)'],
+                  ['slate', 'Midnight Slate', 'linear-gradient(135deg, #dce4e6 50%, #7290a1 50%)'],
+                ] as const
+              ).map(([id, label, bg]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={`theme-swatch-btn ${boardTheme === id ? 'active' : ''}`}
+                  style={{ background: bg }}
+                  title={label}
+                  aria-label={label}
+                  aria-pressed={boardTheme === id}
+                  onClick={() => onChangeBoardTheme(id)}
+                />
+              ))}
+            </div>
+
             <select
               aria-label="Switch opening"
               value={opening.id}
@@ -1441,6 +1617,28 @@ export function PracticeStudio({
           ))}
         </div>
 
+        {/* VARIATION SWITCHER CHIPS — visible across Outline, Learn, Drill (when single opening) */}
+        {(mode === 'outline' || mode === 'learn' || (mode === 'drill' && !globalDueSession)) && (
+          <div className="var-strip" role="group" aria-label="Select variation">
+            {opening.variations.map((v) => {
+              const vh = getVariationHeat(v, store);
+              const active = v.id === variation.id;
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  className={`var-chip ${active ? 'active' : ''}`}
+                  onClick={() => onSelectVariation(v.id)}
+                >
+                  <span className={`heat-dot heat-bg-${vh.level}`} />
+                  <span>{v.name}</span>
+                  {v.trapBadge && <span className="trap-chip">Trap</span>}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         {/* OUTLINE TAB */}
         {mode === 'outline' && (
           <OutlineView
@@ -1448,7 +1646,10 @@ export function PracticeStudio({
             store={store}
             selectedNodeId={outlineNode?.id ?? null}
             selectedVariationId={variation.id}
+            offBookNote={outlineOffBook?.note ?? null}
+            onClearOffBook={() => setOutlineOffBook(null)}
             onSelectNode={(node, varId) => {
+              setOutlineOffBook(null);
               setOutlineNode(node);
               onSelectVariation(varId);
               playSound('move', 0.22);
@@ -1466,16 +1667,20 @@ export function PracticeStudio({
         {mode === 'learn' && (
           <>
             <div className="panel-body" key={`learn-${variation.id}-${learnStage}`}>
-              {/* Stage Progress Indicator */}
+              {/* Neutral Stage Pills (heat colors reserved strictly for mastery!) */}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
                 <div style={{ display: 'flex', gap: 6 }}>
-                  <span className={`heat-pill ${learnStage === 'guided' ? 'heat-text-1' : ''}`}>
+                  <span className={`stage-pill ${learnStage === 'guided' ? 'active' : 'done'}`}>
                     1. Guided
                   </span>
-                  <span className={`heat-pill ${learnStage === 'recall' ? 'heat-text-3' : ''}`}>
-                    2. Unaided
+                  <span
+                    className={`stage-pill ${
+                      learnStage === 'recall' ? 'active' : learnStage === 'plan' ? 'done' : ''
+                    }`}
+                  >
+                    2. From memory
                   </span>
-                  <span className={`heat-pill ${learnStage === 'plan' ? 'heat-text-4' : ''}`}>
+                  <span className={`stage-pill ${learnStage === 'plan' ? 'active' : ''}`}>
                     3. Plan
                   </span>
                 </div>
@@ -1484,7 +1689,6 @@ export function PracticeStudio({
                 </span>
               </div>
 
-              {/* Trap Preview Banner OR Active Coach Card */}
               {trapPlayback?.active ? (
                 <div className="coach-card feedback-bad">
                   <span className="coach-slot-label" style={{ color: '#ff8ea1' }}>
@@ -1512,7 +1716,6 @@ export function PracticeStudio({
                 )
               )}
 
-              {/* Optional Trap Demo Trigger when current move has a trapDemo */}
               {currentLearnMove?.trapDemo && !trapPlayback && learnStage !== 'plan' && (
                 <button
                   type="button"
@@ -1525,7 +1728,6 @@ export function PracticeStudio({
                 </button>
               )}
 
-              {/* Move strip showing progress through the line */}
               <div className="move-chain-row">
                 {variation.moves.map((mv, idx) => {
                   const done = idx < learnPly;
@@ -1543,7 +1745,6 @@ export function PracticeStudio({
                 })}
               </div>
 
-              {/* WHAT NOW? Middlegame Plan Card */}
               {learnStage === 'plan' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 14, borderTop: '1px solid var(--line)', paddingTop: 14 }}>
                   <div>
@@ -1551,7 +1752,7 @@ export function PracticeStudio({
                       <CheckCircle2 size={14} />
                       What now? Your Middlegame Plan
                     </span>
-                    <ul style={{ margin: '8px 0 0', paddingLeft: 18, display: 'grid', gap: 6, fontSize: 14 }}>
+                    <ul style={{ margin: '8px 0 0', paddingLeft: 18, display: 'grid', gap: 6, fontSize: 15 }}>
                       {variation.plan.goals.map((goal, i) => (
                         <li key={i}>
                           <CoachText text={goal} onHighlightSquare={setHighlightedSquare} />
@@ -1566,19 +1767,13 @@ export function PracticeStudio({
                   </div>
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    <strong style={{ fontSize: 14 }}>{variation.plan.question}</strong>
+                    <strong style={{ fontSize: 15 }}>{variation.plan.question}</strong>
                     <div className="quiz-options">
                       {variation.plan.answers.map((ans, idx) => {
                         const picked = planAnswerIdx === idx;
                         const isRight = idx === variation.plan.correctIndex;
                         const cls =
-                          planAnswerIdx === null
-                            ? ''
-                            : isRight
-                              ? 'correct'
-                              : picked
-                                ? 'wrong'
-                                : '';
+                          planAnswerIdx === null ? '' : isRight ? 'correct' : picked ? 'wrong' : '';
                         return (
                           <button
                             key={idx}
@@ -1600,19 +1795,33 @@ export function PracticeStudio({
             </div>
 
             <div className="panel-footer">
-              <button type="button" className="btn-secondary" onClick={() => onChangeMode('outline')}>
-                Back to Outline
-              </button>
-              <div style={{ flex: 1 }} />
               {learnStage === 'plan' ? (
-                <button type="button" className="btn-primary" onClick={() => onChangeMode('drill')}>
-                  <Repeat size={15} />
-                  Drill this line
-                </button>
+                <>
+                  <button type="button" className="btn-primary" onClick={() => onChangeMode('drill')}>
+                    <Repeat size={15} />
+                    Drill this line
+                  </button>
+                  {nextVariation && (
+                    <button
+                      type="button"
+                      className="btn-ghost"
+                      onClick={() => onSelectVariation(nextVariation.id)}
+                    >
+                      Next: {nextVariation.name}
+                      <ArrowRight size={14} />
+                    </button>
+                  )}
+                </>
               ) : (
-                <button type="button" className="btn-secondary" onClick={() => startLearnStage('recall', variation)}>
-                  Skip to Unaided
-                </button>
+                <>
+                  <button type="button" className="btn-ghost" onClick={() => onChangeMode('outline')}>
+                    Outline
+                  </button>
+                  <div style={{ flex: 1 }} />
+                  <button type="button" className="btn-secondary" onClick={() => startLearnStage('recall', variation)}>
+                    Skip to From memory
+                  </button>
+                </>
               )}
             </div>
           </>
@@ -1630,7 +1839,7 @@ export function PracticeStudio({
                       Session Complete
                     </span>
                     <div className="display tabular" style={{ fontSize: 32, fontWeight: 700 }}>
-                      {drillDoneSummary.cleanFirstTry}/{drillDoneSummary.total} clean first try
+                      {drillDoneSummary.cleanFirstTry}/{drillDoneSummary.total} right on first try
                     </div>
                     <p style={{ margin: 0, color: 'var(--ink-2)', fontSize: 14 }}>
                       Every position is scheduled to return right before you forget it.
@@ -1639,7 +1848,7 @@ export function PracticeStudio({
 
                   {drillDoneSummary.heatUps.length > 0 && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                      <span className="coach-slot-label">Nodes that got hotter</span>
+                      <span className="coach-slot-label">Moves that leveled up</span>
                       {drillDoneSummary.heatUps.slice(0, 6).map((h, i) => (
                         <div
                           key={i}
@@ -1679,19 +1888,20 @@ export function PracticeStudio({
                 </div>
               ) : drillQueue[drillIdx] ? (
                 <>
-                  {/* Drill progress bar */}
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13 }}>
                     <span className="tabular" style={{ color: 'var(--ink-2)' }}>
                       Rep {drillIdx + 1} of {drillQueue.length}
                     </span>
                     <HeatPill level={drillQueue[drillIdx].heatBefore} compact />
                   </div>
-                  <div className="heat-bar">
+
+                  {/* Neutral progress bar (heat colors reserved for mastery!) */}
+                  <div className="progress-track">
                     {drillQueue.map((c, idx) => (
                       <div
                         key={`${c.cardId}-${idx}`}
-                        className={`heat-bar-seg ${
-                          idx < drillIdx ? 'heat-bg-4' : idx === drillIdx ? 'heat-bg-1' : 'heat-bg-0'
+                        className={`progress-seg ${
+                          idx < drillIdx ? 'done' : idx === drillIdx ? 'current' : ''
                         }`}
                       />
                     ))}
@@ -1703,6 +1913,19 @@ export function PracticeStudio({
                       <p className="coach-copy" key={drillFeedback.body}>
                         <CoachText text={drillFeedback.body} onHighlightSquare={setHighlightedSquare} />
                       </p>
+                      {drillWaitingAdvance && (
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 4 }}>
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            style={{ height: 32, fontSize: 13 }}
+                            onClick={() => advanceDrillCard(drillQueue, drillIdx)}
+                          >
+                            Next move
+                            <ArrowRight size={14} />
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
                 </>
@@ -1717,13 +1940,12 @@ export function PracticeStudio({
             <div className="panel-footer">
               {drillDoneSummary ? (
                 <>
-                  <button type="button" className="btn-secondary" onClick={startDrillSession}>
-                    Drill again
-                  </button>
-                  <div style={{ flex: 1 }} />
                   <button type="button" className="btn-primary" onClick={() => onChangeMode('spar')}>
                     <Swords size={15} />
                     Spar this line
+                  </button>
+                  <button type="button" className="btn-ghost" onClick={startDrillSession}>
+                    Drill again
                   </button>
                 </>
               ) : (
@@ -1746,56 +1968,92 @@ export function PracticeStudio({
         {mode === 'blitz' && (
           <>
             <div className="panel-body" key="blitz-panel">
-              <div className="blitz-hud">
-                <div className="stat-tile">
-                  <span className="stat-label">Time</span>
-                  <span
-                    className="stat-value"
-                    style={{ color: blitzSeconds <= 10 && blitzActive ? 'var(--bad)' : 'var(--ink)' }}
-                  >
-                    {blitzSeconds}s
+              {!blitzUnlocked ? (
+                <div className="coach-card">
+                  <span className="coach-slot-label">
+                    <Lock size={14} />
+                    Unlock 60s Blitz
                   </span>
+                  <p className="coach-copy">
+                    Blitz only tests moves you’ve already learned so you’re building speed, not guessing blind.
+                  </p>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: 'var(--ink-2)' }}>
+                      <span>Moves learned</span>
+                      <span className="tabular" style={{ fontWeight: 600, color: 'var(--ink)' }}>
+                        {learnedCardsCount} / {BLITZ_UNLOCK_COUNT}
+                      </span>
+                    </div>
+                    <div className="progress-track">
+                      {Array.from({ length: BLITZ_UNLOCK_COUNT }).map((_, i) => (
+                        <div key={i} className={`progress-seg ${i < learnedCardsCount ? 'done' : ''}`} />
+                      ))}
+                    </div>
+                  </div>
                 </div>
-                <div className="stat-tile">
-                  <span className="stat-label">Score</span>
-                  <span className="stat-value">{blitzScore}</span>
-                </div>
-                <div className="stat-tile">
-                  <span className="stat-label">Combo</span>
-                  <span
-                    key={comboPopKey}
-                    className={`stat-value combo-pop heat-text-${comboToGlowLevel(blitzCombo)}`}
-                  >
-                    ×{blitzCombo}
-                  </span>
-                </div>
-              </div>
+              ) : (
+                <>
+                  <div className="blitz-hud">
+                    <div className="stat-tile">
+                      <span className="stat-label">Time</span>
+                      <span
+                        className="stat-value"
+                        style={{ color: blitzSeconds <= 10 && blitzActive ? 'var(--bad)' : 'var(--ink)' }}
+                      >
+                        {blitzSeconds}s
+                      </span>
+                    </div>
+                    <div className="stat-tile">
+                      <span className="stat-label">Score</span>
+                      <span className="stat-value">{blitzScore}</span>
+                    </div>
+                    <div className="stat-tile">
+                      <span className="stat-label">Combo</span>
+                      <span
+                        key={comboPopKey}
+                        className={`stat-value combo-pop heat-text-${comboToGlowLevel(blitzCombo)}`}
+                      >
+                        ×{blitzCombo}
+                      </span>
+                    </div>
+                  </div>
 
-              <div className="coach-card">
-                <span className="coach-slot-label">
-                  <Flame size={14} color="var(--heat-4)" />
-                  {blitzFinished ? 'Time’s up!' : blitzActive ? 'Rapid Recall' : '60-Second Blitz'}
-                </span>
-                <p className="coach-copy">
-                  {blitzFinished
-                    ? `Scored ${blitzScore} points (${blitzCorrect} right, ${blitzMisses} missed, max combo ×${blitzMaxCombo}). Best: ${Math.max(store.blitzHighScore, blitzScore)}.`
-                    : blitzNote}
-                </p>
-                <div style={{ fontSize: 13, color: 'var(--ink-2)' }}>
-                  Heat border climbs at 3, 6, 10 and 15 in a row. A miss resets combo and costs 2s.
-                </div>
-              </div>
+                  <div className="coach-card">
+                    <span className="coach-slot-label">
+                      <Flame size={14} color="var(--heat-4)" />
+                      {blitzFinished ? 'Time’s up!' : blitzActive ? 'Rapid Recall' : '60-Second Blitz'}
+                    </span>
+                    <p className="coach-copy">
+                      {blitzFinished
+                        ? `Scored ${blitzScore} points (${blitzCorrect} right, ${blitzMisses} missed, max combo ×${blitzMaxCombo}). Best: ${Math.max(store.blitzHighScore, blitzScore)}.`
+                        : blitzNote}
+                    </p>
+                    <div style={{ fontSize: 13, color: 'var(--ink-2)' }}>
+                      Grouped by color so the board flips at most once. Border climbs the heat ramp at 3, 6, 10, and 15 in a row.
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
 
             <div className="panel-footer">
-              <span style={{ fontSize: 13, color: 'var(--ink-2)' }} className="tabular">
-                Best: {Math.max(store.blitzHighScore, blitzScore)}
-              </span>
-              <div style={{ flex: 1 }} />
-              <button type="button" className="btn-primary" onClick={startBlitz}>
-                <Zap size={15} />
-                {blitzActive ? 'Restart 60s' : blitzFinished ? 'Play again' : 'Start 60s Blitz'}
-              </button>
+              {!blitzUnlocked ? (
+                <button type="button" className="btn-primary" onClick={() => onChangeMode('learn')}>
+                  <BookOpen size={15} />
+                  Learn {opening.shortName} ({BLITZ_UNLOCK_COUNT - learnedCardsCount} more to unlock)
+                </button>
+              ) : (
+                <>
+                  <span style={{ fontSize: 13, color: 'var(--ink-2)' }} className="tabular">
+                    Best: {Math.max(store.blitzHighScore, blitzScore)}
+                  </span>
+                  <div style={{ flex: 1 }} />
+                  <button type="button" className="btn-primary" onClick={startBlitz}>
+                    <Zap size={15} />
+                    {blitzActive ? 'Restart 60s' : blitzFinished ? 'Play again' : 'Start 60s Blitz'}
+                  </button>
+                </>
+              )}
             </div>
           </>
         )}
@@ -1811,7 +2069,6 @@ export function PracticeStudio({
                 </p>
               </div>
 
-              {/* Branch Recognition Quiz ("Which line is this?") */}
               {sparQuiz && (
                 <div
                   style={{
@@ -1851,7 +2108,6 @@ export function PracticeStudio({
                 </div>
               )}
 
-              {/* Moves played so far */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <span className="coach-slot-label">
                   Game Moves {sparInBook ? '· In Book' : '· Off Book'}
@@ -1870,7 +2126,6 @@ export function PracticeStudio({
                 </div>
               </div>
 
-              {/* Post-spar missed-decision drill CTA */}
               {sparComplete && sparFirstMiss && (
                 <div className="coach-watch">
                   <strong>First missed move:</strong> played {sparFirstMiss.san} instead of{' '}

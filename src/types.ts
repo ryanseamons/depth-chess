@@ -3,7 +3,8 @@ export type Square = string; // 'a1' .. 'h8'
 export type UCI = string; // 'e2e4', 'e7e8q'
 export type PositionKey = string; // Normalized FEN (first 4 fields)
 
-export type ArrowKind = 'plan' | 'threat';
+export type ArrowKind = 'plan' | 'play' | 'idea' | 'threat';
+export type BoardTheme = 'green' | 'walnut' | 'slate';
 
 export interface BoardArrow {
   from: Square;
@@ -211,6 +212,7 @@ export interface ProgressStore {
   daily: Record<string, DailyActivity>;
   blitzHighScore: number;
   soundEnabled: boolean;
+  boardTheme?: BoardTheme;
   chesscomUsername: string;
   observedOpponentMoves: Record<PositionKey, Record<UCI, number>>; // From Chess.com games
 }

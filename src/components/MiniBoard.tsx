@@ -1,9 +1,11 @@
 import { Chess } from 'chess.js';
-import type { Color } from '../types';
+import type { BoardTheme, Color } from '../types';
 
 interface MiniBoardProps {
   fen: string;
   orientation: Color;
+  size?: number;
+  theme?: BoardTheme;
 }
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
@@ -16,7 +18,7 @@ const PIECE_MAP: Record<string, string> = {
   k: 'K',
 };
 
-export function MiniBoard({ fen, orientation }: MiniBoardProps) {
+export function MiniBoard({ fen, orientation, size = 88, theme = 'green' }: MiniBoardProps) {
   const chess = new Chess(fen);
   const board = chess.board();
   const rows = orientation === 'w' ? [0, 1, 2, 3, 4, 5, 6, 7] : [7, 6, 5, 4, 3, 2, 1, 0];
@@ -24,9 +26,11 @@ export function MiniBoard({ fen, orientation }: MiniBoardProps) {
 
   return (
     <div
-      className="mini-board-wrap"
+      className={`mini-board-wrap board-theme-${theme}`}
       aria-hidden="true"
       style={{
+        width: size,
+        height: size,
         display: 'grid',
         gridTemplateColumns: 'repeat(8, 1fr)',
         gridTemplateRows: 'repeat(8, 1fr)',
