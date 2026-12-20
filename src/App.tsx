@@ -1,15 +1,24 @@
-import { useEffect, useMemo, useState } from 'react';
-import { BookOpen, Compass, LayoutGrid, Radar, Volume2, VolumeX, Zap } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { BookOpen, Compass, LayoutGrid, Radar, User, Volume2, VolumeX, Zap } from 'lucide-react';
 import type { AppView, BoardTheme, ProgressStore, ScoutReport, StudioMode } from './types';
 import { getCompiledRepertoire } from './engine/compiler';
 import {
+  createEmptyStore,
   exportProgressJson,
   getDueQueue,
   importProgressJson,
   loadProgress,
   saveProgress,
 } from './engine/srs';
+import {
+  type AuthActionResponse,
+  type AuthUser,
+  type ProfileSummary,
+  fetchAuthMe,
+  pushProgressToServer,
+} from './engine/sync';
 import { setSoundMuted } from './utils/sound';
+import { AccountModal } from './components/AccountModal';
 import { Dashboard } from './components/Dashboard';
 import { PracticeStudio } from './components/PracticeStudio';
 import { ScoutView } from './components/ScoutView';
@@ -23,10 +32,103 @@ export function App() {
   const [studioMode, setStudioMode] = useState<StudioMode>('outline');
   const [globalDueSession, setGlobalDueSession] = useState(false);
 
+  // Sync & Profiles state
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [profiles, setProfiles] = useState<ProfileSummary[]>([]);
+  const [googleClientId, setGoogleClientId] = useState<string | null>(null);
+  const [tailscaleLogin, setTailscaleLogin] = useState<string | null>(null);
+  const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'offline'>('idle');
+  const skipNextPushRef = useRef(false);
+  const syncTimerRef = useRef<number | null>(null);
+
+  // Bootstrap server identity & SQLite progress on mount
+  useEffect(() => {
+    let active = true;
+    fetchAuthMe().then((me) => {
+      if (!active) return;
+      if (!me) {
+        setSyncStatus('offline');
+        return;
+      }
+      setUser(me.user);
+      setProfiles(me.profiles);
+      setGoogleClientId(me.googleClientId);
+      setTailscaleLogin(me.tailscaleIdentity?.login ?? null);
+
+      if (me.user) {
+        if (me.progress) {
+          skipNextPushRef.current = true;
+          setStore(me.progress);
+          setSyncStatus('synced');
+        } else {
+          // Seed new profile with existing local browser progress if any
+          const local = loadProgress();
+          if (Object.keys(local.reviews).length > 0) {
+            void pushProgressToServer(local, true).then((res) => {
+              if (!active) return;
+              if (res) setSyncStatus('synced');
+            });
+          } else {
+            setSyncStatus('synced');
+          }
+        }
+      } else {
+        setSyncStatus('idle');
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Persist locally & debounce push to SQLite when signed in
   useEffect(() => {
     setSoundMuted(!store.soundEnabled);
     saveProgress(store);
-  }, [store]);
+
+    if (!user) return;
+    if (skipNextPushRef.current) {
+      skipNextPushRef.current = false;
+      return;
+    }
+
+    if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
+    setSyncStatus('syncing');
+    syncTimerRef.current = window.setTimeout(() => {
+      void pushProgressToServer(store, false).then((res) => {
+        setSyncStatus(res ? 'synced' : 'offline');
+      });
+    }, 350);
+
+    return () => {
+      if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
+    };
+  }, [store, user]);
+
+  const handleAuthChange = (res: AuthActionResponse) => {
+    setUser(res.user);
+    setProfiles(res.profiles);
+    skipNextPushRef.current = true;
+    setStore(res.progress ?? createEmptyStore());
+    setSyncStatus('synced');
+  };
+
+  const handleLoggedOut = () => {
+    setUser(null);
+    setSyncStatus('idle');
+    // Refresh profile list / Tailscale state
+    void fetchAuthMe().then((me) => {
+      if (!me) return;
+      setProfiles(me.profiles);
+      setUser(me.user);
+      if (me.user && me.progress) {
+        skipNextPushRef.current = true;
+        setStore(me.progress);
+        setSyncStatus('synced');
+      }
+    });
+  };
 
   const dueCount = useMemo(() => getDueQueue(repertoire, store).length, [repertoire, store]);
   const boardTheme: BoardTheme = store.boardTheme ?? 'green';
@@ -155,6 +257,29 @@ export function App() {
         <button
           type="button"
           className="rail-btn"
+          title={user ? `${user.name} (Switch profile / Sync)` : 'Sign in or pick a player profile'}
+          aria-label="Player profile"
+          onClick={() => setAccountOpen(true)}
+        >
+          {user?.avatarUrl ? (
+            <img
+              src={user.avatarUrl}
+              alt=""
+              style={{ width: 28, height: 28, borderRadius: '50%', objectFit: 'cover' }}
+            />
+          ) : user ? (
+            <span className="profile-avatar-fallback" style={{ width: 28, height: 28, fontSize: 12 }}>
+              {user.name.slice(0, 1).toUpperCase()}
+            </span>
+          ) : (
+            <User size={19} />
+          )}
+          {user && syncStatus === 'synced' && <span className="sync-dot" />}
+        </button>
+
+        <button
+          type="button"
+          className="rail-btn"
           title={store.soundEnabled ? 'Mute sound' : 'Unmute sound'}
           aria-label={store.soundEnabled ? 'Mute sound' : 'Unmute sound'}
           onClick={() => updateStore((prev) => ({ ...prev, soundEnabled: !prev.soundEnabled }))}
@@ -222,6 +347,19 @@ export function App() {
           />
         )}
       </main>
+
+      <AccountModal
+        open={accountOpen}
+        onClose={() => setAccountOpen(false)}
+        user={user}
+        profiles={profiles}
+        googleClientId={googleClientId}
+        tailscaleLogin={tailscaleLogin}
+        syncStatus={syncStatus}
+        currentStore={store}
+        onAuthChange={handleAuthChange}
+        onLoggedOut={handleLoggedOut}
+      />
     </div>
   );
 }

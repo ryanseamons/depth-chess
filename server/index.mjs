@@ -1,0 +1,573 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, '..');
+const DIST_DIR = path.join(ROOT, 'dist');
+const DATA_DIR = path.join(ROOT, 'data');
+const DB_PATH = path.join(DATA_DIR, 'offbook.db');
+
+// Load optional local .env file without external dependencies
+function loadEnvFile(filePath) {
+  if (!fs.existsSync(filePath)) return;
+  const lines = fs.readFileSync(filePath, 'utf8').split(/\r?\n/);
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq === -1) continue;
+    const key = line.slice(0, eq).trim();
+    let val = line.slice(eq + 1).trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1);
+    }
+    if (!process.env[key]) process.env[key] = val;
+  }
+}
+
+loadEnvFile(path.join(ROOT, '.env'));
+
+const PORT = parseInt(process.env.PORT || '5175', 10);
+const HOST = process.env.HOST || '0.0.0.0';
+const GOOGLE_CLIENT_ID = (process.env.GOOGLE_CLIENT_ID || '').trim();
+const SESSION_COOKIE = 'offbook_sid';
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+fs.mkdirSync(DATA_DIR, { recursive: true });
+const db = new DatabaseSync(DB_PATH);
+db.exec(`
+  PRAGMA journal_mode = WAL;
+  PRAGMA foreign_keys = ON;
+
+  CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    provider TEXT NOT NULL,
+    external_id TEXT UNIQUE,
+    name TEXT NOT NULL,
+    email TEXT,
+    avatar_url TEXT,
+    pin_hash TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS progress (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    data_json TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+`);
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.mp3': 'audio/mpeg',
+  '.json': 'application/json; charset=utf-8',
+  '.ico': 'image/x-icon',
+};
+
+function sha256(str) {
+  return crypto.createHash('sha256').update(str).digest('hex');
+}
+
+function hashPin(pin) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(pin, salt, 32).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+function verifyPin(pin, stored) {
+  if (!stored) return true;
+  const [salt, hex] = stored.split(':');
+  if (!salt || !hex) return false;
+  const derived = crypto.scryptSync(pin, salt, 32);
+  const expected = Buffer.from(hex, 'hex');
+  if (derived.length !== expected.length) return false;
+  return crypto.timingSafeEqual(derived, expected);
+}
+
+function parseCookies(req) {
+  const out = {};
+  const header = req.headers.cookie || '';
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    out[part.slice(0, idx).trim()] = decodeURIComponent(part.slice(idx + 1).trim());
+  }
+  return out;
+}
+
+function isLoopback(req) {
+  const addr = req.socket.remoteAddress || '';
+  return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+}
+
+function isHttpsRequest(req) {
+  return req.headers['x-forwarded-proto'] === 'https' || Boolean(req.socket.encrypted);
+}
+
+function readTailscaleIdentity(req) {
+  // Only trust Tailscale identity headers injected by local tailscale serve proxy
+  if (!isLoopback(req)) return null;
+  const login = String(req.headers['tailscale-user-login'] || '').trim();
+  if (!login) return null;
+  const name = String(req.headers['tailscale-user-name'] || '').trim() || login.split('@')[0];
+  const avatar = String(req.headers['tailscale-user-profile-pic'] || '').trim() || null;
+  return { login, name, avatar };
+}
+
+function serializeUser(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    provider: row.provider,
+    name: row.name,
+    email: row.email || null,
+    avatarUrl: row.avatar_url || null,
+    hasPin: Boolean(row.pin_hash),
+  };
+}
+
+function getUserById(id) {
+  return db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+}
+
+function ensureTailscaleUser(ts) {
+  const externalId = `ts:${ts.login.toLowerCase()}`;
+  const now = Date.now();
+  const existing = db.prepare('SELECT * FROM users WHERE external_id = ?').get(externalId);
+  if (existing) {
+    db.prepare('UPDATE users SET name = ?, avatar_url = ?, updated_at = ? WHERE id = ?').run(
+      ts.name,
+      ts.avatar,
+      now,
+      existing.id
+    );
+    return getUserById(existing.id);
+  }
+  const id = `ts_${crypto.randomUUID()}`;
+  db.prepare(
+    'INSERT INTO users (id, provider, external_id, name, email, avatar_url, pin_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)'
+  ).run(id, 'tailscale', externalId, ts.name, ts.login, ts.avatar, now, now);
+  return getUserById(id);
+}
+
+function createSession(userId) {
+  const token = crypto.randomBytes(32).toString('base64url');
+  const now = Date.now();
+  db.prepare('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)').run(
+    sha256(token),
+    userId,
+    now,
+    now + SESSION_TTL_MS
+  );
+  return token;
+}
+
+function getSessionUser(req) {
+  const cookies = parseCookies(req);
+  const rawToken = cookies[SESSION_COOKIE];
+  if (!rawToken) return null;
+  const row = db
+    .prepare('SELECT user_id, expires_at FROM sessions WHERE token_hash = ?')
+    .get(sha256(rawToken));
+  if (!row) return null;
+  if (row.expires_at < Date.now()) {
+    db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha256(rawToken));
+    return null;
+  }
+  return getUserById(row.user_id) || null;
+}
+
+function setSessionCookie(res, req, token) {
+  const attrs = [
+    `${SESSION_COOKIE}=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`,
+  ];
+  if (isHttpsRequest(req)) attrs.push('Secure');
+  res.setHeader('Set-Cookie', attrs.join('; '));
+}
+
+function clearSessionCookie(res, req) {
+  const attrs = [`${SESSION_COOKIE}=`, 'Path=/', 'HttpOnly', 'SameSite=Lax', 'Max-Age=0'];
+  if (isHttpsRequest(req)) attrs.push('Secure');
+  res.setHeader('Set-Cookie', attrs.join('; '));
+}
+
+function resolveRequestUser(req) {
+  const sessionUser = getSessionUser(req);
+  if (sessionUser) return { user: sessionUser, via: 'session' };
+  const ts = readTailscaleIdentity(req);
+  if (ts) {
+    const tsUser = ensureTailscaleUser(ts);
+    return { user: tsUser, via: 'tailscale' };
+  }
+  return { user: null, via: 'none' };
+}
+
+function getUserProgress(userId) {
+  const row = db.prepare('SELECT data_json, updated_at FROM progress WHERE user_id = ?').get(userId);
+  if (!row) return null;
+  try {
+    return { store: JSON.parse(row.data_json), updatedAt: row.updated_at };
+  } catch {
+    return null;
+  }
+}
+
+function mergeStores(existing, incoming) {
+  if (!existing) return incoming;
+  if (!incoming) return existing;
+  const reviews = { ...(existing.reviews || {}) };
+  for (const [cardId, rev] of Object.entries(incoming.reviews || {})) {
+    const prev = reviews[cardId];
+    if (!prev || (rev.lastReviewed ?? 0) >= (prev.lastReviewed ?? 0)) {
+      reviews[cardId] = rev;
+    }
+  }
+  const daily = { ...(existing.daily || {}) };
+  for (const [date, act] of Object.entries(incoming.daily || {})) {
+    const prev = daily[date];
+    if (!prev) {
+      daily[date] = act;
+    } else {
+      daily[date] = {
+        date,
+        reps: Math.max(prev.reps || 0, act.reps || 0),
+        correct: Math.max(prev.correct || 0, act.correct || 0),
+        blitzBest: Math.max(prev.blitzBest || 0, act.blitzBest || 0) || undefined,
+      };
+    }
+  }
+  const observedOpponentMoves = { ...(existing.observedOpponentMoves || {}) };
+  for (const [posKey, moves] of Object.entries(incoming.observedOpponentMoves || {})) {
+    const prevMap = { ...(observedOpponentMoves[posKey] || {}) };
+    for (const [uci, count] of Object.entries(moves || {})) {
+      prevMap[uci] = Math.max(prevMap[uci] || 0, count || 0);
+    }
+    observedOpponentMoves[posKey] = prevMap;
+  }
+  return {
+    version: 1,
+    reviews,
+    daily,
+    blitzHighScore: Math.max(existing.blitzHighScore || 0, incoming.blitzHighScore || 0),
+    soundEnabled: incoming.soundEnabled ?? existing.soundEnabled ?? true,
+    boardTheme: incoming.boardTheme ?? existing.boardTheme ?? 'green',
+    chesscomUsername: incoming.chesscomUsername || existing.chesscomUsername || '',
+    observedOpponentMoves,
+  };
+}
+
+function saveUserProgress(userId, incomingStore, mode = 'replace') {
+  const now = Date.now();
+  const cur = getUserProgress(userId)?.store || null;
+  const finalStore = mode === 'merge' ? mergeStores(cur, incomingStore) : incomingStore;
+  db.prepare(
+    `INSERT INTO progress (user_id, data_json, updated_at) VALUES (?, ?, ?)
+     ON CONFLICT(user_id) DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at`
+  ).run(userId, JSON.stringify(finalStore), now);
+  return { store: finalStore, updatedAt: now };
+}
+
+function readJsonBody(req, maxBytes = 2 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > maxBytes) {
+        reject(new Error('Request body too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      try {
+        const raw = Buffer.concat(chunks).toString('utf8');
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch {
+        reject(new Error('Invalid JSON body'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function sendJson(res, status, data) {
+  const body = JSON.stringify(data);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+  });
+  res.end(body);
+}
+
+function listProfiles() {
+  const rows = db
+    .prepare(
+      `SELECT u.id, u.provider, u.name, u.email, u.avatar_url, u.pin_hash, p.updated_at AS last_sync, p.data_json
+       FROM users u
+       LEFT JOIN progress p ON p.user_id = u.id
+       ORDER BY COALESCE(p.updated_at, u.updated_at) DESC`
+    )
+    .all();
+
+  return rows.map((r) => {
+    let learnedCards = 0;
+    if (r.data_json) {
+      try {
+        const parsed = JSON.parse(r.data_json);
+        learnedCards = Object.values(parsed.reviews || {}).filter((x) => x.attempts > 0).length;
+      } catch {}
+    }
+    return {
+      id: r.id,
+      provider: r.provider,
+      name: r.name,
+      email: r.email || null,
+      avatarUrl: r.avatar_url || null,
+      hasPin: Boolean(r.pin_hash),
+      learnedCards,
+      lastSync: r.last_sync || null,
+    };
+  });
+}
+
+async function handleApi(req, res, urlObj) {
+  const { pathname } = urlObj;
+
+  if (req.method === 'GET' && pathname === '/api/health') {
+    return sendJson(res, 200, { ok: true, db: 'sqlite', googleEnabled: Boolean(GOOGLE_CLIENT_ID) });
+  }
+
+  // Current auth state + config + available profiles
+  if (req.method === 'GET' && pathname === '/api/auth/me') {
+    const { user, via } = resolveRequestUser(req);
+    const ts = readTailscaleIdentity(req);
+    // Ensure Tailscale user is visible in profiles list if accessing via tailscale serve
+    if (ts) ensureTailscaleUser(ts);
+    const prog = user ? getUserProgress(user.id) : null;
+    return sendJson(res, 200, {
+      user: serializeUser(user),
+      via,
+      tailscaleIdentity: ts ? { login: ts.login, name: ts.name, avatarUrl: ts.avatar } : null,
+      googleClientId: GOOGLE_CLIENT_ID || null,
+      profiles: listProfiles(),
+      progress: prog?.store || null,
+      updatedAt: prog?.updatedAt || null,
+    });
+  }
+
+  // Create a new family/player profile (name + optional 4-digit PIN)
+  if (req.method === 'POST' && pathname === '/api/auth/profile/create') {
+    const body = await readJsonBody(req);
+    const name = String(body.name || '').trim().slice(0, 40);
+    const pin = String(body.pin || '').trim();
+    if (!name) return sendJson(res, 400, { error: 'Enter a player name.' });
+    if (pin && !/^\d{4,8}$/.test(pin)) {
+      return sendJson(res, 400, { error: 'PIN must be 4–8 digits (or leave blank).' });
+    }
+    const now = Date.now();
+    const id = `profile_${crypto.randomUUID()}`;
+    db.prepare(
+      'INSERT INTO users (id, provider, external_id, name, email, avatar_url, pin_hash, created_at, updated_at) VALUES (?, ?, NULL, ?, NULL, NULL, ?, ?, ?)'
+    ).run(id, 'profile', name, pin ? hashPin(pin) : null, now, now);
+
+    if (body.initialProgress && typeof body.initialProgress === 'object') {
+      saveUserProgress(id, body.initialProgress, 'merge');
+    }
+
+    const token = createSession(id);
+    setSessionCookie(res, req, token);
+    const user = getUserById(id);
+    const prog = getUserProgress(id);
+    return sendJson(res, 200, {
+      user: serializeUser(user),
+      profiles: listProfiles(),
+      progress: prog?.store || null,
+      updatedAt: prog?.updatedAt || null,
+    });
+  }
+
+  // Switch to an existing profile (verifies optional PIN)
+  if (req.method === 'POST' && pathname === '/api/auth/profile/select') {
+    const body = await readJsonBody(req);
+    const profileId = String(body.profileId || '').trim();
+    const pin = String(body.pin || '').trim();
+    const user = getUserById(profileId);
+    if (!user) return sendJson(res, 404, { error: 'Profile not found.' });
+    if (user.pin_hash && !verifyPin(pin, user.pin_hash)) {
+      return sendJson(res, 401, { error: 'Incorrect PIN.' });
+    }
+    const token = createSession(user.id);
+    setSessionCookie(res, req, token);
+    const prog = getUserProgress(user.id);
+    return sendJson(res, 200, {
+      user: serializeUser(user),
+      profiles: listProfiles(),
+      progress: prog?.store || null,
+      updatedAt: prog?.updatedAt || null,
+    });
+  }
+
+  // Sign in with real Google ID Token (Google Identity Services)
+  if (req.method === 'POST' && pathname === '/api/auth/google') {
+    if (!GOOGLE_CLIENT_ID) {
+      return sendJson(res, 400, { error: 'Google Sign-In is not configured (set GOOGLE_CLIENT_ID in .env).' });
+    }
+    const body = await readJsonBody(req);
+    const credential = String(body.credential || '').trim();
+    if (!credential) return sendJson(res, 400, { error: 'Missing Google credential.' });
+
+    const verifyRes = await fetch(
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`
+    );
+    if (!verifyRes.ok) return sendJson(res, 401, { error: 'Invalid Google token.' });
+    const payload = await verifyRes.json();
+    if (payload.aud !== GOOGLE_CLIENT_ID || payload.email_verified !== 'true') {
+      return sendJson(res, 401, { error: 'Google token audience or email verification failed.' });
+    }
+    if (Number(payload.exp || 0) * 1000 <= Date.now()) {
+      return sendJson(res, 401, { error: 'Google token expired.' });
+    }
+
+    const externalId = `google:${payload.sub}`;
+    const now = Date.now();
+    const name = String(payload.name || payload.email || 'Player').slice(0, 60);
+    const email = String(payload.email || '');
+    const avatar = payload.picture ? String(payload.picture) : null;
+
+    let user = db.prepare('SELECT * FROM users WHERE external_id = ?').get(externalId);
+    if (user) {
+      db.prepare('UPDATE users SET name = ?, email = ?, avatar_url = ?, updated_at = ? WHERE id = ?').run(
+        name,
+        email,
+        avatar,
+        now,
+        user.id
+      );
+      user = getUserById(user.id);
+    } else {
+      const id = `google_${crypto.randomUUID()}`;
+      db.prepare(
+        'INSERT INTO users (id, provider, external_id, name, email, avatar_url, pin_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)'
+      ).run(id, 'google', externalId, name, email, avatar, now, now);
+      user = getUserById(id);
+    }
+
+    if (body.mergeProgress && typeof body.mergeProgress === 'object') {
+      saveUserProgress(user.id, body.mergeProgress, 'merge');
+    }
+
+    const token = createSession(user.id);
+    setSessionCookie(res, req, token);
+    const prog = getUserProgress(user.id);
+    return sendJson(res, 200, {
+      user: serializeUser(user),
+      profiles: listProfiles(),
+      progress: prog?.store || null,
+      updatedAt: prog?.updatedAt || null,
+    });
+  }
+
+  // Sign out (clears session cookie; if on Tailscale Serve, stays signed out only if explicit guest — or switches via profile picker)
+  if (req.method === 'POST' && pathname === '/api/auth/logout') {
+    const cookies = parseCookies(req);
+    if (cookies[SESSION_COOKIE]) {
+      db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha256(cookies[SESSION_COOKIE]));
+    }
+    clearSessionCookie(res, req);
+    return sendJson(res, 200, { ok: true });
+  }
+
+  // Load synced progress for active user
+  if (req.method === 'GET' && pathname === '/api/progress') {
+    const { user } = resolveRequestUser(req);
+    if (!user) return sendJson(res, 401, { error: 'Not signed in.' });
+    const prog = getUserProgress(user.id);
+    return sendJson(res, 200, {
+      progress: prog?.store || null,
+      updatedAt: prog?.updatedAt || null,
+    });
+  }
+
+  // Save/merge progress for active user
+  if (req.method === 'PUT' && pathname === '/api/progress') {
+    const { user } = resolveRequestUser(req);
+    if (!user) return sendJson(res, 401, { error: 'Not signed in.' });
+    const body = await readJsonBody(req);
+    if (!body.progress || body.progress.version !== 1 || typeof body.progress.reviews !== 'object') {
+      return sendJson(res, 400, { error: 'Invalid progress payload.' });
+    }
+    const mode = body.merge ? 'merge' : 'replace';
+    const saved = saveUserProgress(user.id, body.progress, mode);
+    return sendJson(res, 200, { ok: true, progress: saved.store, updatedAt: saved.updatedAt });
+  }
+
+  return sendJson(res, 404, { error: 'Unknown API route.' });
+}
+
+function serveStatic(req, res, urlObj) {
+  let reqPath = decodeURIComponent(urlObj.pathname);
+  if (reqPath === '/') reqPath = '/index.html';
+  const safePath = path.normalize(reqPath).replace(/^(\.\.(\/|\\|$))+/, '');
+  let filePath = path.join(DIST_DIR, safePath);
+
+  if (!filePath.startsWith(DIST_DIR) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+    filePath = path.join(DIST_DIR, 'index.html');
+  }
+
+  const ext = path.extname(filePath).toLowerCase();
+  const isImmutable = safePath.startsWith('/assets/') || safePath.startsWith('/pieces/') || safePath.startsWith('/sounds/');
+  res.writeHead(200, {
+    'Content-Type': MIME[ext] || 'application/octet-stream',
+    'Cache-Control': isImmutable ? 'public, max-age=31536000, immutable' : 'no-cache',
+  });
+  fs.createReadStream(filePath).pipe(res);
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const urlObj = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`);
+    if (urlObj.pathname.startsWith('/api/')) {
+      await handleApi(req, res, urlObj);
+      return;
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405);
+      res.end('Method Not Allowed');
+      return;
+    }
+    serveStatic(req, res, urlObj);
+  } catch (err) {
+    console.error('[offbook-server]', err);
+    sendJson(res, 500, { error: err instanceof Error ? err.message : 'Server error' });
+  }
+});
+
+server.listen(PORT, HOST, () => {
+  console.log(`[offbook] serving ${DIST_DIR} + SQLite (${DB_PATH}) on http://${HOST}:${PORT}`);
+  if (GOOGLE_CLIENT_ID) {
+    console.log('[offbook] Google Sign-In enabled');
+  }
+});

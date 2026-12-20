@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite --port 5175",
     "build": "tsc -b && vite build",
+    "serve": "node server/index.mjs",
     "preview": "vite preview --port 5175",
     "verify:repertoire": "node --import tsx scripts/verify-repertoire.ts"
   },
