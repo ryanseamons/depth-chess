@@ -4,7 +4,7 @@ export type UCI = string; // 'e2e4', 'e7e8q'
 export type PositionKey = string; // Normalized FEN (first 4 fields)
 
 export type ArrowKind = 'plan' | 'play' | 'idea' | 'threat';
-export type BoardTheme = 'green' | 'walnut' | 'slate';
+export type BoardTheme = 'linen' | 'walnut' | 'green' | 'slate';
 
 export interface BoardArrow {
   from: Square;
@@ -279,4 +279,27 @@ export interface ScoutReport {
 }
 
 export type AppView = 'dashboard' | 'studio' | 'scout';
-export type StudioMode = 'outline' | 'learn' | 'drill' | 'blitz' | 'spar';
+export type StudioMode = 'guide' | 'outline' | 'learn' | 'drill' | 'blitz' | 'spar';
+
+export interface VideoLesson {
+  youtubeId: string;
+  title: string;
+  channel: string;
+  focus: string;
+}
+
+export interface OpeningGuide {
+  openingId: string;
+  whyItWorks: string[];
+  howItWorks: Array<{
+    phase: string;
+    title: string;
+    detail: string;
+  }>;
+  keyTrap?: {
+    title: string;
+    summary: string;
+    variationId: string;
+  };
+  videos: VideoLesson[];
+}

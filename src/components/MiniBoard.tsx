@@ -18,7 +18,7 @@ const PIECE_MAP: Record<string, string> = {
   k: 'K',
 };
 
-export function MiniBoard({ fen, orientation, size = 88, theme = 'green' }: MiniBoardProps) {
+export function MiniBoard({ fen, orientation, size = 88, theme = 'linen' }: MiniBoardProps) {
   const chess = new Chess(fen);
   const board = chess.board();
   const rows = orientation === 'w' ? [0, 1, 2, 3, 4, 5, 6, 7] : [7, 6, 5, 4, 3, 2, 1, 0];

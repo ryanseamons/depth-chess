@@ -395,15 +395,17 @@ export const AUTH_REPERTOIRE: AuthoredOpening[] = [
         [e4, sicilian, bc4, m('e6', 'Block the diagonal to f7 and prepare to chase the bishop with d5.', 'e6d5', {
           ...ask('d5', 'Where can a pawn attack the bishop and e4 together?', 'A pawn on d5 attacks both c4 and e4.'), ...alt('Nc6'),
         }), whiteNc3, blackNc6, whiteNf3,
-          m('a6', 'The pawn on a6 keeps a knight or bishop off b5.', 'a6b5', alt('Nf6', 'd6')),
-          castle, m('d5', 'The d5 pawn forks the c4 bishop and e4 pawn, but White can take it with check coming soon.', 'd5c4 d5e4', {
-            ...alt('Nf6'), ...danger('e4d5', 'After exd5 exd5, Re1+ catches your king in the center. Nf6 is safer here.'),
+          m('Nf6', 'Develop the knight so it backs up the d5 square before you push.', 'f6d5 f6e4', {
+            ...ask('d5', 'Which center square does Nf6 guard before your pawn break?', 'With Nf6 and the queen both guarding d5, White cannot win the pawn.'), ...alt('a6', 'd6'),
           }),
-          takesD5, m('exd5', 'The e6 pawn takes back on d5 and attacks the bishop again.', 'd5c4',
-            danger('f1e1', 'Expect Re1+ followed by Bxd5. Don’t take the bishop with your queen while Nc3 guards d5.'))],
-        plan(['Meet Re1+ with Be7 to block the check.', 'Play Nf6 to attack a bishop on d5.', 'Castle as soon as the path is safe.'],
-          'd5', 'After Bxd5, Qxd5 loses your queen to Nxd5. Next game, try Nf6 before pushing d5.',
-          'Why can’t you answer Bxd5 with Qxd5?', ['The queen is pinned', 'The c3 knight guards d5', 'The bishop gives check'], 1), true),
+          castle, m('d5', 'Strike the center and attack both the c4 bishop and the e4 pawn with tempo.', 'd5c4 d5e4', {
+            ...alt('Be7'),
+          }),
+          takesD5, m('exd5', 'Take back with the e-pawn, keep the bishop under fire, and open the diagonal for c8.', 'd5c4 c8g4',
+            danger('c4b5', 'After Bb5, calmly play Be7 and castle — your center and piece activity are great.'))],
+        plan(['Play Be7 and castle kingside right away.', 'Keep pressure on the center with your active bishops.', 'Use the open e-file and c-file for your rooks.'],
+          'd5', 'Your d5 pawn is well defended by Nf6 and Qd8, so White’s c4 bishop must retreat and lose time.',
+          'Why did you play Nf6 before pushing d5?', ['To threaten checkmate on h2', 'So Nf6 and Qd8 both defend d5', 'To pin the c3 knight'], 1), true),
       line('open-sicilian', 'Open Sicilian Classical', 'White plays Nf3 and trades on d4.', 0.3,
         [e4, sicilian, whiteNf3, { ...blackNc6, ...alt('d6', 'e6') }, d4, cxd4, nxd4,
           { ...knights, ...alt('e6') }, whiteNc3,

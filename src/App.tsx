@@ -29,7 +29,7 @@ export function App() {
   const [view, setView] = useState<AppView>('dashboard');
   const [openingId, setOpeningId] = useState<string>(repertoire.openings[0].id);
   const [variationId, setVariationId] = useState<string>(repertoire.openings[0].variations[0].id);
-  const [studioMode, setStudioMode] = useState<StudioMode>('outline');
+  const [studioMode, setStudioMode] = useState<StudioMode>('guide');
   const [globalDueSession, setGlobalDueSession] = useState(false);
 
   // Sync & Profiles state
@@ -131,7 +131,7 @@ export function App() {
   };
 
   const dueCount = useMemo(() => getDueQueue(repertoire, store).length, [repertoire, store]);
-  const boardTheme: BoardTheme = store.boardTheme ?? 'green';
+  const boardTheme: BoardTheme = store.boardTheme ?? 'linen';
 
   const updateStore = (updater: (prev: ProgressStore) => ProgressStore) => {
     setStore((prev) => updater(prev));
@@ -333,6 +333,7 @@ export function App() {
               setVariationId(vId);
               setGlobalDueSession(false);
             }}
+            onBackToLibrary={() => setView('dashboard')}
             onUpdateStore={updateStore}
           />
         )}

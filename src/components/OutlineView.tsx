@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, BookOpen, ChevronDown, ChevronRight, Repeat, Swords } from 'lucide-react';
 import type { CompiledOpening, HeatLevel, OutlineNode, ProgressStore, Square, StudioMode } from '../types';
 import { getCardHeatLevel, getVariationHeat } from '../engine/srs';
@@ -13,7 +13,6 @@ interface OutlineViewProps {
   offBookNote: string | null;
   onClearOffBook: () => void;
   onSelectNode: (node: OutlineNode, variationId: string) => void;
-  onPreviewNode: (node: OutlineNode | null) => void;
   onHighlightSquare: (sq: Square | null) => void;
   onLaunchMode: (mode: StudioMode, variationId: string) => void;
 }
@@ -31,14 +30,11 @@ export function OutlineView({
   offBookNote,
   onClearOffBook,
   onSelectNode,
-  onPreviewNode,
   onHighlightSquare,
   onLaunchMode,
 }: OutlineViewProps) {
   const [rulesOpen, setRulesOpen] = useState(false);
-  const hoverTimerRef = useRef<number | null>(null);
 
-  // Flat map of all nodes by id
   const allNodes = useMemo(() => {
     const map = new Map<string, OutlineNode>();
     const walk = (nodes: OutlineNode[]) => {
@@ -54,7 +50,6 @@ export function OutlineView({
   const activeVariation =
     opening.variations.find((v) => v.id === selectedVariationId) ?? opening.variations[0];
 
-  // Collect the linear list of OutlineNodes for the active variation
   const activeLineNodes = useMemo(() => {
     const list: OutlineNode[] = [];
     let current = opening.tree;
@@ -67,7 +62,6 @@ export function OutlineView({
     return list;
   }, [opening.tree, activeVariation.id]);
 
-  // Helper to find the first branch node for any variation
   const getBranchNode = useMemo(() => {
     const cache = new Map<string, OutlineNode>();
     const walk = (nodes: OutlineNode[]) => {
@@ -87,7 +81,6 @@ export function OutlineView({
   const recommendedMode: StudioMode =
     varHeat.level === 0 ? 'learn' : varHeat.level <= 2 ? 'drill' : 'spar';
 
-  // Keyboard shortcuts: Up/Down cycles variations, L/D/S launch modes
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -126,33 +119,12 @@ export function OutlineView({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [opening, activeVariation, onLaunchMode, onSelectNode, getBranchNode]);
 
-  const schedulePreview = (node: OutlineNode | null) => {
-    if (hoverTimerRef.current) {
-      window.clearTimeout(hoverTimerRef.current);
-      hoverTimerRef.current = null;
-    }
-    if (!node) {
-      onPreviewNode(null);
-      return;
-    }
-    hoverTimerRef.current = window.setTimeout(() => {
-      onPreviewNode(node);
-    }, 120);
-  };
-
-  useEffect(() => {
-    return () => {
-      if (hoverTimerRef.current) window.clearTimeout(hoverTimerRef.current);
-    };
-  }, []);
-
   const trunkNodes = activeLineNodes.filter((n) => n.ply < activeVariation.branchPly);
   const branchNodes = activeLineNodes.filter((n) => n.ply >= activeVariation.branchPly);
 
   return (
     <>
       <div className="panel-body">
-        {/* Coach Card — sized cleanly to its content */}
         {offBookNote ? (
           <div className="coach-card feedback-warn">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
@@ -199,12 +171,12 @@ export function OutlineView({
           </div>
         )}
 
-        {/* Active Variation Moves (15px readable pills, playable directly on board too!) */}
+        {/* Active Variation Moves */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             <span className="coach-slot-label">{activeVariation.name}</span>
             <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>
-              Play on board or click moves · ← →
+              Play on board or use ← →
             </span>
           </div>
 
@@ -226,12 +198,7 @@ export function OutlineView({
                     type="button"
                     className={`move-pill ${node.isStudentMove ? '' : 'opponent'} ${isSelected ? 'selected' : ''}`}
                     title={node.cardId ? `${formatMoveChip(node)} · ${HEAT_LABELS[nodeHeat]}` : formatMoveChip(node)}
-                    onMouseEnter={() => schedulePreview(node)}
-                    onMouseLeave={() => schedulePreview(null)}
-                    onClick={() => {
-                      schedulePreview(null);
-                      onSelectNode(node, activeVariation.id);
-                    }}
+                    onClick={() => onSelectNode(node, activeVariation.id)}
                   >
                     {node.isStudentMove && <span className={`heat-dot heat-bg-${nodeHeat}`} />}
                     <span>{formatMoveChip(node)}</span>
@@ -254,12 +221,7 @@ export function OutlineView({
                     type="button"
                     className={`move-pill ${node.isStudentMove ? '' : 'opponent'} ${isSelected ? 'selected' : ''}`}
                     title={node.cardId ? `${formatMoveChip(node)} · ${HEAT_LABELS[nodeHeat]}` : formatMoveChip(node)}
-                    onMouseEnter={() => schedulePreview(node)}
-                    onMouseLeave={() => schedulePreview(null)}
-                    onClick={() => {
-                      schedulePreview(null);
-                      onSelectNode(node, activeVariation.id);
-                    }}
+                    onClick={() => onSelectNode(node, activeVariation.id)}
                   >
                     {node.isStudentMove && <span className={`heat-dot heat-bg-${nodeHeat}`} />}
                     <span>{formatMoveChip(node)}</span>
@@ -295,7 +257,7 @@ export function OutlineView({
           )}
         </div>
 
-        {/* Other Variations (compact collapsed rows) */}
+        {/* Other Variations */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <span className="coach-slot-label">Other variations in {opening.shortName}</span>
           {opening.variations
@@ -308,10 +270,7 @@ export function OutlineView({
                   key={v.id}
                   type="button"
                   className="branch-banner"
-                  onMouseEnter={() => schedulePreview(branchNode)}
-                  onMouseLeave={() => schedulePreview(null)}
                   onClick={() => {
-                    schedulePreview(null);
                     if (branchNode) onSelectNode(branchNode, v.id);
                   }}
                 >
@@ -330,7 +289,6 @@ export function OutlineView({
         </div>
       </div>
 
-      {/* Footer: ONE primary CTA (recommended from heat), other two as clean ghosts */}
       <div className="panel-footer">
         <button
           type="button"

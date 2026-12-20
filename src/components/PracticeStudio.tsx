@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import {
   AlertTriangle,
+  ArrowLeft,
   ArrowRight,
+  BookMarked,
   BookOpen,
   CheckCircle2,
   ChevronLeft,
@@ -46,6 +48,7 @@ import { getBranchQuiz, pickSparOpponentMove } from '../engine/spar';
 import { playSound } from '../utils/sound';
 import { ChessBoard, type WrongAttempt } from './ChessBoard';
 import { CoachText } from './CoachText';
+import { GuideView } from './GuideView';
 import { HEAT_LABELS, HeatPill } from './HeatBadge';
 import { OutlineView } from './OutlineView';
 
@@ -74,6 +77,7 @@ interface PracticeStudioProps {
   onChangeMode: (mode: StudioMode) => void;
   onSelectOpening: (openingId: string, variationId?: string) => void;
   onSelectVariation: (variationId: string) => void;
+  onBackToLibrary: () => void;
   onUpdateStore: (updater: (prev: ProgressStore) => ProgressStore) => void;
 }
 
@@ -110,6 +114,7 @@ export function PracticeStudio({
   onChangeMode,
   onSelectOpening,
   onSelectVariation,
+  onBackToLibrary,
   onUpdateStore,
 }: PracticeStudioProps) {
   const opening = repertoire.openingById[openingId] ?? repertoire.openings[0];
@@ -146,10 +151,21 @@ export function PracticeStudio({
   }, [opening.id]);
 
   // =========================================================================
+  // GUIDE BOARD STEPPING STATE (step through signature main line beside Guide)
+  // =========================================================================
+  const [guidePly, setGuidePly] = useState(6);
+
+  useEffect(() => {
+    if (mode === 'guide') {
+      const mainLen = opening.variations[0]?.moves.length ?? 0;
+      setGuidePly(Math.min(6, mainLen));
+    }
+  }, [mode, opening]);
+
+  // =========================================================================
   // OUTLINE STATE (with Playable Board!)
   // =========================================================================
   const [outlineNode, setOutlineNode] = useState<OutlineNode | null>(null);
-  const [previewNode, setPreviewNode] = useState<OutlineNode | null>(null);
   const [outlineOffBook, setOutlineOffBook] = useState<{
     fen: string;
     lastMove: { from: Square; to: Square };
@@ -168,59 +184,69 @@ export function PracticeStudio({
     };
     const found = findBranch(opening.tree) ?? opening.tree[0] ?? null;
     setOutlineNode(found);
-    setPreviewNode(null);
     setOutlineOffBook(null);
   }, [mode, opening, variation.id]);
 
-  const outlineStep = useCallback(
+  const stepBoard = useCallback(
     (delta: -1 | 1) => {
-      if (mode !== 'outline') return;
-      setOutlineOffBook(null);
-      const moves = variation.moves;
-      if (moves.length === 0) return;
-      const curPly = outlineNode?.ply ?? 0;
-      const nextPly = Math.max(1, Math.min(moves.length, curPly + delta));
-      const targetMove = moves[nextPly - 1];
-      const findByKey = (nodes: OutlineNode[]): OutlineNode | null => {
-        for (const n of nodes) {
-          if (n.ply === targetMove.ply && n.uci === targetMove.uci && n.variationIds.includes(variation.id)) {
-            return n;
+      if (mode === 'guide') {
+        const mainMoves = opening.variations[0]?.moves ?? [];
+        setGuidePly((p) => {
+          const next = Math.max(0, Math.min(mainMoves.length, p + delta));
+          if (next !== p) playSound('move', 0.22);
+          return next;
+        });
+        return;
+      }
+      if (mode === 'outline') {
+        setOutlineOffBook(null);
+        const moves = variation.moves;
+        if (moves.length === 0) return;
+        const curPly = outlineNode?.ply ?? 0;
+        const nextPly = Math.max(1, Math.min(moves.length, curPly + delta));
+        const targetMove = moves[nextPly - 1];
+        const findByKey = (nodes: OutlineNode[]): OutlineNode | null => {
+          for (const n of nodes) {
+            if (n.ply === targetMove.ply && n.uci === targetMove.uci && n.variationIds.includes(variation.id)) {
+              return n;
+            }
+            const sub = findByKey(n.children);
+            if (sub) return sub;
           }
-          const sub = findByKey(n.children);
-          if (sub) return sub;
+          return null;
+        };
+        const node = findByKey(opening.tree);
+        if (node) {
+          setOutlineNode(node);
+          playSound('move', 0.24);
         }
-        return null;
-      };
-      const node = findByKey(opening.tree);
-      if (node) {
-        setOutlineNode(node);
-        playSound('move', 0.25);
       }
     },
-    [mode, variation, outlineNode, opening.tree]
+    [mode, variation, outlineNode, opening]
   );
 
   useEffect(() => {
-    if (mode !== 'outline') return;
+    if (mode !== 'outline' && mode !== 'guide') return;
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.key === 'ArrowRight') {
         e.preventDefault();
-        outlineStep(1);
+        stepBoard(1);
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        outlineStep(-1);
+        stepBoard(-1);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [mode, outlineStep]);
+  }, [mode, stepBoard]);
 
   // =========================================================================
   // LEARN MODE STATE (Guided -> From memory -> "What now?" plan)
   // =========================================================================
   const [learnStage, setLearnStage] = useState<'guided' | 'recall' | 'plan'>('guided');
   const [learnPly, setLearnPly] = useState(0);
+  const [learnInspectPly, setLearnInspectPly] = useState<number | null>(null);
   const [learnHintOn, setLearnHintOn] = useState(false);
   const [learnMoveMissed, setLearnMoveMissed] = useState(false);
   const [learnFeedback, setLearnFeedback] = useState<{
@@ -244,6 +270,7 @@ export function PracticeStudio({
       clearTimers();
       setLearnStage(stage);
       setLearnPly(0);
+      setLearnInspectPly(null);
       setLearnHintOn(false);
       setLearnMoveMissed(false);
       setTrapPlayback(null);
@@ -1216,6 +1243,30 @@ export function PracticeStudio({
         : 'w'
       : baseOrientation;
 
+    if (mode === 'guide') {
+      const mainMoves = opening.variations[0]?.moves ?? [];
+      const mv = guidePly > 0 ? mainMoves[guidePly - 1] : null;
+      const arrows: BoardArrow[] = mv
+        ? mv.arrows.slice(0, 1).map<BoardArrow>((a) => ({
+            ...a,
+            kind: mv.isStudentMove ? 'idea' : 'threat',
+          }))
+        : [];
+      return {
+        fen: mv ? mv.afterFen : START_FEN,
+        orientation,
+        interactive: false,
+        allowedColor: 'both' as const,
+        lastMove: mv ? { from: mv.from, to: mv.to } : null,
+        arrows,
+        previewGhost: false,
+        squareTapMode: false,
+        headerTitle: opening.shortName,
+        headerSub: mv ? `Main line · Move ${Math.ceil(mv.ply / 2)}` : 'Opening overview',
+        comboLevel: 0 as const,
+      };
+    }
+
     if (mode === 'outline') {
       if (outlineOffBook) {
         return {
@@ -1233,16 +1284,17 @@ export function PracticeStudio({
         };
       }
 
-      const node = previewNode ?? outlineNode;
-      // Opponent arrows ALWAYS render as threat (dashed crimson); student aim arrows render as light idea arrows!
+      const node = outlineNode;
+      // Show at most 1 clean editorial arrow per move (threat dashed red for opponent, slim idea blue for student)
       const arrows: BoardArrow[] = node
         ? [
-            ...node.arrows.map<BoardArrow>((a) => ({
-              ...a,
-              kind: !node.isStudentMove ? 'threat' : 'idea',
-            })),
-            ...node.threatArrows,
-          ].slice(0, 3)
+            ...(node.threatArrows.length > 0
+              ? node.threatArrows.slice(0, 1)
+              : node.arrows.slice(0, 1).map<BoardArrow>((a) => ({
+                  ...a,
+                  kind: !node.isStudentMove ? 'threat' : 'idea',
+                }))),
+          ]
         : [];
       return {
         fen: node?.afterFen ?? opening.signatureFen,
@@ -1251,7 +1303,7 @@ export function PracticeStudio({
         allowedColor: 'both' as const,
         lastMove: node ? { from: node.uci.slice(0, 2), to: node.uci.slice(2, 4) } : null,
         arrows,
-        previewGhost: Boolean(previewNode),
+        previewGhost: false,
         squareTapMode: false,
         headerTitle: opening.shortName,
         headerSub: variation.name,
@@ -1275,22 +1327,40 @@ export function PracticeStudio({
           comboLevel: 0 as const,
         };
       }
+      // If inspecting an earlier move in the strip, show that exact position cleanly
+      if (learnInspectPly !== null) {
+        const inspected = variation.moves[learnInspectPly - 1];
+        return {
+          fen: inspected ? inspected.afterFen : START_FEN,
+          orientation,
+          interactive: false,
+          allowedColor: opening.side,
+          lastMove: inspected ? { from: inspected.from, to: inspected.to } : null,
+          arrows: inspected
+            ? inspected.arrows.slice(0, 1).map<BoardArrow>((a) => ({
+                ...a,
+                kind: inspected.isStudentMove ? 'idea' : 'threat',
+              }))
+            : [],
+          previewGhost: false,
+          squareTapMode: false,
+          headerTitle: opening.shortName,
+          headerSub: `Reviewing move ${learnInspectPly} · ${variation.name}`,
+          comboLevel: 0 as const,
+        };
+      }
       const prevMove = learnPly > 0 ? variation.moves[learnPly - 1] : null;
       const curMove = variation.moves[learnPly];
       const fen = prevMove ? prevMove.afterFen : START_FEN;
+      // Clean single arrow in Guided mode (never floating secondary arrows from empty squares!)
       const arrows: BoardArrow[] = [];
       if (learnStage === 'guided' && curMove?.isStudentMove) {
-        // Primary move arrow = 'play', secondary target/aim arrow = 'idea'
         arrows.push({ from: curMove.from, to: curMove.to, kind: 'play' });
-        const secondary = curMove.arrows.find((a) => a.from !== curMove.from || a.to !== curMove.to);
-        if (secondary) {
-          arrows.push({ ...secondary, kind: 'idea' });
-        }
       } else if (learnHintOn && curMove?.isStudentMove) {
         arrows.push({ from: curMove.from, to: curMove.to, kind: 'play' });
       }
-      if (learnFeedback?.threatArrows) {
-        arrows.push(...learnFeedback.threatArrows);
+      if (learnFeedback?.threatArrows && learnFeedback.tone === 'bad') {
+        arrows.push(...learnFeedback.threatArrows.slice(0, 1));
       }
 
       return {
@@ -1299,7 +1369,7 @@ export function PracticeStudio({
         interactive: learnStage !== 'plan' && Boolean(curMove?.isStudentMove),
         allowedColor: opening.side,
         lastMove: prevMove ? { from: prevMove.from, to: prevMove.to } : null,
-        arrows: arrows.slice(0, 3),
+        arrows: arrows.slice(0, 2),
         previewGhost: false,
         squareTapMode: false,
         headerTitle: opening.shortName,
@@ -1372,11 +1442,12 @@ export function PracticeStudio({
     opening,
     variation,
     flipped,
+    guidePly,
     outlineOffBook,
-    previewNode,
     outlineNode,
     trapPlayback,
     learnPly,
+    learnInspectPly,
     learnStage,
     learnHintOn,
     learnFeedback,
@@ -1432,18 +1503,57 @@ export function PracticeStudio({
     return opening.variations[(idx + 1) % opening.variations.length];
   }, [opening.variations, variation.id]);
 
+  const cycleOpening = (delta: -1 | 1) => {
+    const idx = repertoire.openings.findIndex((o) => o.id === opening.id);
+    if (idx === -1) return;
+    const nextIdx = (idx + delta + repertoire.openings.length) % repertoire.openings.length;
+    onSelectOpening(repertoire.openings[nextIdx].id);
+  };
+
   return (
     <div className="studio-layout">
       {/* LEFT STICKY BOARD COLUMN — NEVER MOVES OR RESIZES */}
       <div className="board-column">
-        <div className="board-header-line">
+        <div className="studio-nav-bar">
           <div className="board-title-group">
+            <button
+              type="button"
+              className="studio-back-btn"
+              onClick={onBackToLibrary}
+              title="Back to all openings"
+            >
+              <ArrowLeft size={15} />
+              <span>Openings</span>
+            </button>
+            <span style={{ color: 'var(--line)' }}>/</span>
             <span className={`side-swatch ${opening.side === 'w' ? 'white' : 'black'}`} />
             <span className="board-opening-name">{boardView.headerTitle}</span>
-            <span style={{ color: 'var(--line)' }}>/</span>
+            <span className="nav-sep-sub" style={{ color: 'var(--line)' }}>·</span>
             <span className="board-var-name">{boardView.headerSub}</span>
           </div>
-          <HeatPill level={varHeat.level} score={varHeat.score} />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <button
+              type="button"
+              className="btn-ghost opening-cycle-btn"
+              style={{ height: 30, padding: '0 6px' }}
+              onClick={() => cycleOpening(-1)}
+              title="Previous opening"
+              aria-label="Previous opening"
+            >
+              <ChevronLeft size={16} />
+            </button>
+            <button
+              type="button"
+              className="btn-ghost opening-cycle-btn"
+              style={{ height: 30, padding: '0 6px' }}
+              onClick={() => cycleOpening(1)}
+              title="Next opening"
+              aria-label="Next opening"
+            >
+              <ChevronRight size={16} />
+            </button>
+            <HeatPill level={varHeat.level} score={varHeat.score} />
+          </div>
         </div>
 
         <div
@@ -1476,12 +1586,12 @@ export function PracticeStudio({
 
         <div className="board-controls-bar">
           <div className="board-controls-group">
-            {mode === 'outline' && (
+            {(mode === 'outline' || mode === 'guide') && (
               <>
-                <button type="button" className="btn-ghost" onClick={() => outlineStep(-1)} title="Previous move (←)">
+                <button type="button" className="btn-ghost" onClick={() => stepBoard(-1)} title="Previous move (←)">
                   <ChevronLeft size={18} />
                 </button>
-                <button type="button" className="btn-ghost" onClick={() => outlineStep(1)} title="Next move (→)">
+                <button type="button" className="btn-ghost" onClick={() => stepBoard(1)} title="Next move (→)">
                   <ChevronRight size={18} />
                 </button>
               </>
@@ -1496,6 +1606,7 @@ export function PracticeStudio({
               type="button"
               className="btn-ghost"
               onClick={() => {
+                if (mode === 'guide') setGuidePly(0);
                 if (mode === 'learn') startLearnStage('guided', variation);
                 if (mode === 'drill') startDrillSession();
                 if (mode === 'spar') startSpar();
@@ -1513,13 +1624,14 @@ export function PracticeStudio({
           </div>
 
           <div className="board-controls-group">
-            {/* 1-click Board Theme Swatches: Chess.com Green, Tournament Walnut, Slate */}
+            {/* 4 Refined Board Themes: Warm Linen & Sage (default), Walnut, Classic Green, Quiet Slate */}
             <div className="theme-swatches" role="group" aria-label="Board theme">
               {(
                 [
-                  ['green', 'Chess.com Green', 'linear-gradient(135deg, #ebecd0 50%, #739552 50%)'],
-                  ['walnut', 'Tournament Walnut', 'linear-gradient(135deg, #ebd7b2 50%, #a67c52 50%)'],
-                  ['slate', 'Midnight Slate', 'linear-gradient(135deg, #dce4e6 50%, #7290a1 50%)'],
+                  ['linen', 'Warm Linen & Sage', 'linear-gradient(135deg, #efeae0 50%, #7d927d 50%)'],
+                  ['walnut', 'Warm Walnut', 'linear-gradient(135deg, #ede2cf 50%, #9e7b59 50%)'],
+                  ['green', 'Tournament Green', 'linear-gradient(135deg, #ebecd0 50%, #739552 50%)'],
+                  ['slate', 'Quiet Slate', 'linear-gradient(135deg, #e3e8eb 50%, #6f8796 50%)'],
                 ] as const
               ).map(([id, label, bg]) => (
                 <button
@@ -1596,10 +1708,10 @@ export function PracticeStudio({
         <div className="mode-tabs" role="tablist" aria-label="Study mode">
           {(
             [
+              ['guide', 'Guide', BookMarked],
               ['outline', 'Outline', MapIcon],
               ['learn', 'Learn', BookOpen],
               ['drill', 'Drill', Repeat],
-              ['blitz', 'Blitz', Zap],
               ['spar', 'Spar', Swords],
             ] as const
           ).map(([id, label, Icon]) => (
@@ -1639,6 +1751,18 @@ export function PracticeStudio({
           </div>
         )}
 
+        {/* GUIDE TAB (Why it works, How it works, Traps, & Verified YouTube Lessons) */}
+        {mode === 'guide' && (
+          <GuideView
+            opening={opening}
+            onHighlightSquare={setHighlightedSquare}
+            onLaunchMode={(targetMode, varId) => {
+              if (varId) onSelectVariation(varId);
+              onChangeMode(targetMode);
+            }}
+          />
+        )}
+
         {/* OUTLINE TAB */}
         {mode === 'outline' && (
           <OutlineView
@@ -1654,7 +1778,6 @@ export function PracticeStudio({
               onSelectVariation(varId);
               playSound('move', 0.22);
             }}
-            onPreviewNode={setPreviewNode}
             onHighlightSquare={setHighlightedSquare}
             onLaunchMode={(targetMode, varId) => {
               onSelectVariation(varId);
@@ -1699,6 +1822,23 @@ export function PracticeStudio({
                     <CoachText text={trapPlayback.caption} onHighlightSquare={setHighlightedSquare} />
                   </p>
                 </div>
+              ) : learnInspectPly !== null && variation.moves[learnInspectPly - 1] ? (
+                <div className="coach-card">
+                  <span className="coach-slot-label">
+                    Reviewing {Math.ceil(learnInspectPly / 2)}
+                    {variation.moves[learnInspectPly - 1].turn === 'w' ? '.' : '…'}
+                    {variation.moves[learnInspectPly - 1].san}
+                  </span>
+                  <p className="coach-copy">
+                    <CoachText text={variation.moves[learnInspectPly - 1].why} onHighlightSquare={setHighlightedSquare} />
+                  </p>
+                  {variation.moves[learnInspectPly - 1].watchOut && (
+                    <div className="coach-watch">
+                      <strong>Watch out: </strong>
+                      <CoachText text={variation.moves[learnInspectPly - 1].watchOut!} onHighlightSquare={setHighlightedSquare} />
+                    </div>
+                  )}
+                </div>
               ) : (
                 learnFeedback && (
                   <div className={`coach-card feedback-${learnFeedback.tone}`}>
@@ -1728,21 +1868,41 @@ export function PracticeStudio({
                 </button>
               )}
 
+              {/* Clickable move pills in Learn: tap any played move to inspect why, tap again to resume */}
               <div className="move-chain-row">
                 {variation.moves.map((mv, idx) => {
                   const done = idx < learnPly;
                   const current = idx === learnPly && learnStage !== 'plan';
+                  const inspecting = learnInspectPly === idx + 1;
                   return (
-                    <span
+                    <button
                       key={`${mv.ply}-${mv.uci}`}
-                      className={`move-pill ${mv.isStudentMove ? '' : 'opponent'} ${current ? 'selected' : ''}`}
-                      style={{ opacity: done ? 1 : current ? 0.95 : 0.35 }}
+                      type="button"
+                      disabled={!done}
+                      className={`move-pill ${mv.isStudentMove ? '' : 'opponent'} ${
+                        inspecting || (current && learnInspectPly === null) ? 'selected' : ''
+                      }`}
+                      style={{ opacity: done ? 1 : current ? 0.95 : 0.35, cursor: done ? 'pointer' : 'default' }}
+                      onClick={() => {
+                        if (!done) return;
+                        setLearnInspectPly(inspecting ? null : idx + 1);
+                      }}
                     >
                       {mv.turn === 'w' ? `${Math.ceil(mv.ply / 2)}.` : ''}
                       {done || (learnStage === 'guided' && current) ? mv.san : '•••'}
-                    </span>
+                    </button>
                   );
                 })}
+                {learnInspectPly !== null && (
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    style={{ height: 28, fontSize: 12 }}
+                    onClick={() => setLearnInspectPly(null)}
+                  >
+                    Resume play →
+                  </button>
+                )}
               </div>
 
               {learnStage === 'plan' && (

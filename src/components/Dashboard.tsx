@@ -64,11 +64,11 @@ export function Dashboard({
         className={`course-card ${isLater ? 'later' : ''}`}
         role="button"
         tabIndex={0}
-        onClick={() => onOpenCourse(opening.id, opening.variations[0]?.id, 'outline')}
+        onClick={() => onOpenCourse(opening.id, opening.variations[0]?.id, heat.score === 0 ? 'guide' : 'outline')}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
-            onOpenCourse(opening.id, opening.variations[0]?.id, 'outline');
+            onOpenCourse(opening.id, opening.variations[0]?.id, heat.score === 0 ? 'guide' : 'outline');
           }
         }}
       >

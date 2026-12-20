@@ -96,27 +96,46 @@ function buildArrowGeometry(from: Square, to: Square, orientation: Color, latera
   const absDy = Math.abs(b.row - a.row);
   const isKnight = (absDx === 1 && absDy === 2) || (absDx === 2 && absDy === 1);
 
-  const headLength = isIdea ? 20 : 26;
-  const headWidth = isIdea ? 16 : 22;
-  const trimEnd = isIdea ? 24 : 20;
+  const headLength = isIdea ? 19 : 23;
+  const headWidth = isIdea ? 13 : 17;
+  const trimStart = 18;
+  const trimEnd = isIdea ? 24 : 22;
 
   if (isKnight) {
-    const mx = absDx === 2 ? x2 : x1;
-    const my = absDx === 2 ? y1 : y2;
-    const ox = absDx === 2 ? 0 : lateralOffset;
-    const oy = absDx === 2 ? lateralOffset : 0;
-    const vx = x2 - mx;
-    const vy = y2 - my;
-    const len = Math.hypot(vx, vy) || 1;
-    const ux = vx / len;
-    const uy = vy / len;
-    const tipX = x2 - ux * trimEnd;
-    const tipY = y2 - uy * trimEnd;
-    const baseX = tipX - ux * headLength;
-    const baseY = tipY - uy * headLength;
-    const px = -uy;
-    const py = ux;
-    const d = `M ${x1 + ox} ${y1 + oy} L ${mx + ox} ${my + oy} L ${baseX} ${baseY}`;
+    // Smooth rounded quadratic-bezier elbow instead of a harsh 90-degree pipe corner
+    const mx = (absDx === 2 ? x2 : x1) + (absDx === 2 ? 0 : lateralOffset);
+    const my = (absDx === 2 ? y1 : y2) + (absDx === 2 ? lateralOffset : 0);
+    const sx0 = x1 + (absDx === 2 ? 0 : lateralOffset);
+    const sy0 = y1 + (absDx === 2 ? lateralOffset : 0);
+
+    const v1x = mx - sx0;
+    const v1y = my - sy0;
+    const len1 = Math.hypot(v1x, v1y) || 1;
+    const u1x = v1x / len1;
+    const u1y = v1y / len1;
+
+    const v2x = x2 - mx;
+    const v2y = y2 - my;
+    const len2 = Math.hypot(v2x, v2y) || 1;
+    const u2x = v2x / len2;
+    const u2y = v2y / len2;
+
+    const cornerR = 26;
+    const startX = sx0 + u1x * trimStart;
+    const startY = sy0 + u1y * trimStart;
+    const preCornerX = mx - u1x * cornerR;
+    const preCornerY = my - u1y * cornerR;
+    const postCornerX = mx + u2x * cornerR;
+    const postCornerY = my + u2y * cornerR;
+
+    const tipX = x2 - u2x * trimEnd;
+    const tipY = y2 - u2y * trimEnd;
+    const baseX = tipX - u2x * headLength;
+    const baseY = tipY - u2y * headLength;
+    const px = -u2y;
+    const py = u2x;
+
+    const d = `M ${startX} ${startY} L ${preCornerX} ${preCornerY} Q ${mx} ${my} ${postCornerX} ${postCornerY} L ${baseX} ${baseY}`;
     const head = `${tipX},${tipY} ${baseX + px * headWidth},${baseY + py * headWidth} ${baseX - px * headWidth},${baseY - py * headWidth}`;
     return { d, head };
   }
@@ -126,8 +145,8 @@ function buildArrowGeometry(from: Square, to: Square, orientation: Color, latera
   const uy = dy / dist;
   const px = -uy;
   const py = ux;
-  const sx = x1 + px * lateralOffset;
-  const sy = y1 + py * lateralOffset;
+  const sx = x1 + px * lateralOffset + ux * trimStart;
+  const sy = y1 + py * lateralOffset + uy * trimStart;
   const tipX = x2 + px * lateralOffset - ux * trimEnd;
   const tipY = y2 + py * lateralOffset - uy * trimEnd;
   const baseX = tipX - ux * headLength;
@@ -140,7 +159,7 @@ function buildArrowGeometry(from: Square, to: Square, orientation: Color, latera
 export function ChessBoard({
   fen,
   orientation,
-  theme = 'green',
+  theme = 'linen',
   interactive = true,
   allowedColor = 'both',
   lastMove = null,
@@ -565,7 +584,7 @@ export function ChessBoard({
         })}
       </div>
 
-      {/* Layer 6: Animated SVG Arrows (3 tiers: play, idea, threat + anti-overlap offset) */}
+      {/* Layer 6: Refined Editorial SVG Arrows (play, idea, threat — smooth bezier knight corners & crisp flat dashes) */}
       {cappedArrows.length > 0 && (
         <svg className="cb-arrows-svg" viewBox="0 0 800 800" aria-hidden="true">
           {cappedArrows.map((arrow, index) => {
@@ -577,59 +596,50 @@ export function ChessBoard({
                   (other.from[0] === arrow.from[0] &&
                     (other.to[0] === arrow.from[0] || arrow.to[0] === arrow.from[0])))
             );
-            const lateralOffset = sharesFileOrOrigin ? (index % 2 === 0 ? -14 : 14) : 0;
+            const lateralOffset = sharesFileOrOrigin ? (index % 2 === 0 ? -13 : 13) : 0;
             const isThreat = arrow.kind === 'threat';
             const isIdea = arrow.kind === 'idea';
             const { d, head } = buildArrowGeometry(arrow.from, arrow.to, orientation, lateralOffset, isIdea);
             const fill = isThreat ? 'var(--arrow-threat)' : isIdea ? 'var(--arrow-idea)' : 'var(--arrow-plan)';
-            const delayMs = index * 110;
+            const shaftW = isIdea ? 7.5 : isThreat ? 9.5 : 12;
+            const haloW = isIdea ? 10.5 : isThreat ? 13 : 16;
+            const cap = isThreat ? 'butt' : 'butt';
             return (
-              <g key={`${arrow.from}-${arrow.to}-${arrow.kind}-${index}`} opacity={isIdea ? 0.58 : 0.92}>
-                {/* 2px white casing for play & threat arrows only (idea stays light & secondary) */}
-                {!isIdea && (
-                  <>
-                    <path
-                      d={d}
-                      pathLength={isThreat ? undefined : 100}
-                      fill="none"
-                      stroke="var(--arrow-casing)"
-                      strokeWidth={isThreat ? 19 : 20}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeDasharray={isThreat ? '22 14' : '100'}
-                      className={isThreat ? 'cb-arrow-threat' : 'cb-arrow-path'}
-                      style={{ animationDelay: `${delayMs}ms` }}
-                    />
-                    <polygon
-                      points={head}
-                      fill="var(--arrow-casing)"
-                      stroke="var(--arrow-casing)"
-                      strokeWidth={4}
-                      strokeLinejoin="round"
-                      className="cb-arrow-head"
-                      style={{ animationDelay: `${delayMs + 180}ms` }}
-                    />
-                  </>
-                )}
-                {/* Main arrow shaft + head */}
+              <g
+                key={`${arrow.from}-${arrow.to}-${arrow.kind}-${index}`}
+                className="cb-arrow-group"
+                opacity={isIdea ? 0.68 : 0.9}
+              >
+                {/* Clean subtle halo for legibility on both light & dark squares */}
                 <path
                   d={d}
-                  pathLength={isThreat ? undefined : 100}
                   fill="none"
-                  stroke={fill}
-                  strokeWidth={isIdea ? 9 : isThreat ? 15 : 16}
-                  strokeLinecap="round"
+                  stroke="var(--arrow-casing)"
+                  strokeWidth={haloW}
+                  strokeLinecap={cap}
                   strokeLinejoin="round"
-                  strokeDasharray={isThreat ? '22 14' : '100'}
-                  className={isThreat ? 'cb-arrow-threat' : 'cb-arrow-path'}
-                  style={{ animationDelay: `${delayMs}ms` }}
+                  strokeDasharray={isThreat ? '16 10' : undefined}
+                  opacity={isIdea ? 0.55 : 0.9}
                 />
                 <polygon
                   points={head}
-                  fill={fill}
-                  className="cb-arrow-head"
-                  style={{ animationDelay: `${delayMs + 180}ms` }}
+                  fill="var(--arrow-casing)"
+                  stroke="var(--arrow-casing)"
+                  strokeWidth={isIdea ? 2.5 : 3.5}
+                  strokeLinejoin="round"
+                  opacity={isIdea ? 0.55 : 0.9}
                 />
+                {/* Crisp shaft + head */}
+                <path
+                  d={d}
+                  fill="none"
+                  stroke={fill}
+                  strokeWidth={shaftW}
+                  strokeLinecap={cap}
+                  strokeLinejoin="round"
+                  strokeDasharray={isThreat ? '16 10' : undefined}
+                />
+                <polygon points={head} fill={fill} />
               </g>
             );
           })}
