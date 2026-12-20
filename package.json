@@ -1,0 +1,27 @@
+{
+  "name": "offbook",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Chess opening trainer with visual outlines, thermal mastery heat, spaced repetition, and Chess.com scouting.",
+  "scripts": {
+    "dev": "vite --port 5175",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview --port 5175",
+    "verify:repertoire": "node --import tsx scripts/verify-repertoire.ts"
+  },
+  "dependencies": {
+    "chess.js": "^1.4.0",
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@vitejs/plugin-react": "^4.4.1",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
+  }
+}
