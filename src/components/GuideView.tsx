@@ -7,7 +7,7 @@ import { CoachText } from './CoachText';
 interface GuideViewProps {
   opening: CompiledOpening;
   onHighlightSquare: (sq: Square | null) => void;
-  onLaunchMode: (mode: StudioMode, variationId?: string) => void;
+  onLaunchMode: (mode: StudioMode, variationId?: string, learnStage?: 'guided' | 'recall') => void;
 }
 
 export function GuideView({ opening, onHighlightSquare, onLaunchMode }: GuideViewProps) {
@@ -178,10 +178,17 @@ export function GuideView({ opening, onHighlightSquare, onLaunchMode }: GuideVie
         <button
           type="button"
           className="btn-primary"
-          onClick={() => onLaunchMode('learn', opening.variations[0]?.id)}
+          onClick={() => onLaunchMode('learn', opening.variations[0]?.id, 'guided')}
         >
           <BookOpen size={15} />
-          Learn main line
+          Walk through with me
+        </button>
+        <button
+          type="button"
+          className="btn-secondary"
+          onClick={() => onLaunchMode('learn', opening.variations[0]?.id, 'recall')}
+        >
+          Practice by myself
         </button>
         <button
           type="button"
@@ -189,7 +196,7 @@ export function GuideView({ opening, onHighlightSquare, onLaunchMode }: GuideVie
           onClick={() => onLaunchMode('outline', opening.variations[0]?.id)}
         >
           <MapIcon size={15} />
-          Explore outline
+          Outline
         </button>
       </div>
     </>

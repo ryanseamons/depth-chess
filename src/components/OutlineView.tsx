@@ -14,7 +14,7 @@ interface OutlineViewProps {
   onClearOffBook: () => void;
   onSelectNode: (node: OutlineNode, variationId: string) => void;
   onHighlightSquare: (sq: Square | null) => void;
-  onLaunchMode: (mode: StudioMode, variationId: string) => void;
+  onLaunchMode: (mode: StudioMode, variationId: string, learnStage?: 'guided' | 'recall') => void;
 }
 
 function formatMoveChip(node: OutlineNode): string {
@@ -292,19 +292,19 @@ export function OutlineView({
       <div className="panel-footer">
         <button
           type="button"
-          className={recommendedMode === 'learn' ? 'btn-primary' : 'btn-ghost'}
-          onClick={() => onLaunchMode('learn', activeVariation.id)}
+          className={recommendedMode === 'learn' ? 'btn-primary' : 'btn-secondary'}
+          onClick={() => onLaunchMode('learn', activeVariation.id, 'guided')}
         >
           <BookOpen size={15} />
-          {recommendedMode === 'learn' ? 'Learn this line' : 'Learn'}
+          Walk through with me
         </button>
         <button
           type="button"
-          className={recommendedMode === 'drill' ? 'btn-primary' : 'btn-ghost'}
-          onClick={() => onLaunchMode('drill', activeVariation.id)}
+          className={recommendedMode === 'drill' ? 'btn-primary' : 'btn-secondary'}
+          onClick={() => onLaunchMode('learn', activeVariation.id, 'recall')}
         >
           <Repeat size={15} />
-          {recommendedMode === 'drill' ? 'Drill this line' : 'Drill'}
+          Practice by myself
         </button>
         <button
           type="button"
@@ -312,7 +312,7 @@ export function OutlineView({
           onClick={() => onLaunchMode('spar', activeVariation.id)}
         >
           <Swords size={15} />
-          {recommendedMode === 'spar' ? 'Spar this line' : 'Spar'}
+          Spar
         </button>
       </div>
     </>

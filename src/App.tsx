@@ -29,7 +29,8 @@ export function App() {
   const [view, setView] = useState<AppView>('dashboard');
   const [openingId, setOpeningId] = useState<string>(repertoire.openings[0].id);
   const [variationId, setVariationId] = useState<string>(repertoire.openings[0].variations[0].id);
-  const [studioMode, setStudioMode] = useState<StudioMode>('guide');
+  const [studioMode, setStudioMode] = useState<StudioMode>('learn');
+  const [learnStagePref, setLearnStagePref] = useState<'guided' | 'recall'>('guided');
   const [globalDueSession, setGlobalDueSession] = useState(false);
 
   // Sync & Profiles state
@@ -137,7 +138,12 @@ export function App() {
     setStore((prev) => updater(prev));
   };
 
-  const openCourse = (targetOpeningId: string, targetVarId?: string, mode: StudioMode = 'outline') => {
+  const openCourse = (
+    targetOpeningId: string,
+    targetVarId?: string,
+    mode: StudioMode = 'learn',
+    learnStage: 'guided' | 'recall' = 'guided'
+  ) => {
     const op = repertoire.openingById[targetOpeningId] ?? repertoire.openings[0];
     const vId =
       targetVarId && op.variations.some((v) => v.id === targetVarId)
@@ -145,6 +151,7 @@ export function App() {
         : op.variations[0].id;
     setOpeningId(op.id);
     setVariationId(vId);
+    setLearnStagePref(learnStage);
     setGlobalDueSession(false);
     setStudioMode(mode);
     setView('studio');
@@ -310,6 +317,7 @@ export function App() {
             openingId={openingId}
             variationId={variationId}
             mode={studioMode}
+            initialLearnStage={learnStagePref}
             boardTheme={boardTheme}
             globalDueSession={globalDueSession}
             soundEnabled={store.soundEnabled}

@@ -288,14 +288,23 @@ export interface VideoLesson {
   focus: string;
 }
 
+export interface GambitCounter {
+  name: string;
+  threat: string;
+  counter: string;
+  variationId: string;
+}
+
 export interface OpeningGuide {
   openingId: string;
   whyItWorks: string[];
+  benefits: [string, string, string];
   howItWorks: Array<{
     phase: string;
     title: string;
     detail: string;
   }>;
+  counters: GambitCounter[];
   keyTrap?: {
     title: string;
     summary: string;

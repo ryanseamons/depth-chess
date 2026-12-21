@@ -46,6 +46,7 @@ import {
 } from '../engine/srs';
 import { getBranchQuiz, pickSparOpponentMove } from '../engine/spar';
 import { playSound } from '../utils/sound';
+import { OPENING_GUIDES } from '../data/guides';
 import { ChessBoard, type WrongAttempt } from './ChessBoard';
 import { CoachText } from './CoachText';
 import { GuideView } from './GuideView';
@@ -69,6 +70,7 @@ interface PracticeStudioProps {
   openingId: string;
   variationId: string;
   mode: StudioMode;
+  initialLearnStage?: 'guided' | 'recall';
   boardTheme: BoardTheme;
   globalDueSession?: boolean;
   soundEnabled: boolean;
@@ -106,6 +108,7 @@ export function PracticeStudio({
   openingId,
   variationId,
   mode,
+  initialLearnStage = 'guided',
   boardTheme,
   globalDueSession = false,
   soundEnabled,
@@ -242,13 +245,15 @@ export function PracticeStudio({
   }, [mode, stepBoard]);
 
   // =========================================================================
-  // LEARN MODE STATE (Guided -> From memory -> "What now?" plan)
+  // PRACTICE WALKTHROUGH STATE (Walk through with me <-> Practice by myself -> Benefits & Counters)
   // =========================================================================
-  const [learnStage, setLearnStage] = useState<'guided' | 'recall' | 'plan'>('guided');
+  const [learnStage, setLearnStage] = useState<'guided' | 'recall' | 'plan'>(initialLearnStage);
+  const [learnLastStage, setLearnLastStage] = useState<'guided' | 'recall'>('guided');
   const [learnPly, setLearnPly] = useState(0);
   const [learnInspectPly, setLearnInspectPly] = useState<number | null>(null);
   const [learnHintOn, setLearnHintOn] = useState(false);
   const [learnMoveMissed, setLearnMoveMissed] = useState(false);
+  const [learnOpponentNote, setLearnOpponentNote] = useState<{ san: string; why: string } | null>(null);
   const [learnFeedback, setLearnFeedback] = useState<{
     tone: 'neutral' | 'good' | 'warn' | 'bad';
     title: string;
@@ -264,42 +269,62 @@ export function PracticeStudio({
     arrows: BoardArrow[];
   } | null>(null);
   const [planAnswerIdx, setPlanAnswerIdx] = useState<number | null>(null);
+  const [showPlanQuiz, setShowPlanQuiz] = useState(false);
 
   const startLearnStage = useCallback(
     (stage: 'guided' | 'recall', targetVar: CompiledVariation) => {
       clearTimers();
       setLearnStage(stage);
+      setLearnLastStage(stage);
       setLearnPly(0);
       setLearnInspectPly(null);
       setLearnHintOn(false);
       setLearnMoveMissed(false);
+      setLearnOpponentNote(null);
       setTrapPlayback(null);
       setPlanAnswerIdx(null);
-      setLearnFeedback({
-        tone: 'neutral',
-        title: stage === 'guided' ? `Guided: ${targetVar.name}` : 'Now from memory — no arrows',
-        body:
-          stage === 'guided'
-            ? targetVar.moves[0]?.isStudentMove
-              ? targetVar.moves[0].why
-              : `Watch how the opponent starts (${targetVar.spotCue}).`
-            : 'Replay the full line on your own to lock it in.',
-      });
+      setShowPlanQuiz(false);
 
-      if (targetVar.moves[0] && !targetVar.moves[0].isStudentMove) {
+      const first = targetVar.moves[0];
+      if (first && first.isStudentMove) {
+        setLearnFeedback({
+          tone: 'neutral',
+          title:
+            stage === 'guided'
+              ? `Step 1: Play ${first.san} (${first.from} → ${first.to})`
+              : 'Your turn — play the opening move',
+          body:
+            stage === 'guided'
+              ? first.why
+              : `No arrows this time. Start the ${targetVar.name} from memory.`,
+          watchOut: stage === 'guided' ? first.watchOut : undefined,
+        });
+      } else if (first) {
+        setLearnFeedback({
+          tone: 'neutral',
+          title: stage === 'guided' ? 'Watch how the opponent opens…' : 'Opponent moving…',
+          body: targetVar.spotCue,
+        });
         schedule(() => {
           setLearnPly(1);
           playSound('move');
+          setLearnOpponentNote({ san: first.san, why: first.why });
           const studentMove = targetVar.moves[1];
           if (studentMove) {
             setLearnFeedback({
               tone: 'neutral',
-              title: stage === 'guided' ? `Your move (${studentMove.san})` : 'Your turn',
-              body: stage === 'guided' ? studentMove.why : `Opponent played ${targetVar.moves[0].san}. Play the book response.`,
+              title:
+                stage === 'guided'
+                  ? `Your response: Play ${studentMove.san} (${studentMove.from} → ${studentMove.to})`
+                  : 'Your turn — play your response',
+              body:
+                stage === 'guided'
+                  ? studentMove.why
+                  : `Find the right reply to ${first.san} on your own.`,
               watchOut: stage === 'guided' ? studentMove.watchOut : undefined,
             });
           }
-        }, 360);
+        }, 420);
       }
     },
     [clearTimers, schedule]
@@ -307,9 +332,9 @@ export function PracticeStudio({
 
   useEffect(() => {
     if (mode === 'learn') {
-      startLearnStage('guided', variation);
+      startLearnStage(initialLearnStage, variation);
     }
-  }, [mode, variation, startLearnStage]);
+  }, [mode, variation, initialLearnStage, startLearnStage]);
 
   const runTrapDemo = useCallback(
     (move: CompiledMove) => {
@@ -879,22 +904,20 @@ export function PracticeStudio({
         setLearnPly(nextPly);
 
         if (nextPly >= variation.moves.length) {
-          if (learnStage === 'guided') {
-            setLearnFeedback({
-              tone: 'good',
-              title: 'Guided pass done!',
-              body: 'Now play those exact moves from memory without arrows to lock the line in.',
-            });
-            schedule(() => startLearnStage('recall', variation), 1000);
-          } else {
-            triggerCelebration();
-            setLearnStage('plan');
-            setLearnFeedback({
-              tone: 'good',
-              title: 'Line locked in from memory!',
-              body: 'You reached the end of the opening. Check your middlegame plan below.',
-            });
-          }
+          triggerCelebration();
+          setLearnOpponentNote(null);
+          setLearnStage('plan');
+          setLearnFeedback({
+            tone: 'good',
+            title:
+              learnStage === 'guided'
+                ? 'Walkthrough complete!'
+                : 'Nailed it on your own!',
+            body:
+              learnStage === 'guided'
+                ? 'See why this setup pays off, how to counter tricky gambits, then try it by yourself.'
+                : 'You played the full line from memory. Ready for a gambit counter or a real Spar?',
+          });
           return;
         }
 
@@ -903,35 +926,43 @@ export function PracticeStudio({
           setLearnFeedback({
             tone: 'good',
             title: `Nice — ${expected.san}`,
-            body: learnStage === 'guided' ? expected.why : 'Opponent replying…',
+            body: expected.why,
           });
           schedule(() => {
             playSound('move');
             const afterOppPly = nextPly + 1;
             setLearnPly(afterOppPly);
+            setLearnOpponentNote({ san: opponentMove.san, why: opponentMove.why });
             if (afterOppPly >= variation.moves.length) {
-              if (learnStage === 'guided') {
-                schedule(() => startLearnStage('recall', variation), 750);
-              } else {
-                triggerCelebration();
-                setLearnStage('plan');
-              }
+              triggerCelebration();
+              setLearnStage('plan');
+              setLearnFeedback({
+                tone: 'good',
+                title:
+                  learnStage === 'guided'
+                    ? 'Walkthrough complete!'
+                    : 'Nailed it on your own!',
+                body: 'See the benefits of this setup and how to counter opponent gambits below.',
+              });
             } else {
               const nextStudent = variation.moves[afterOppPly];
+              const stepNum = variation.moves
+                .slice(0, afterOppPly + 1)
+                .filter((m) => m.isStudentMove).length;
               setLearnFeedback({
                 tone: 'neutral',
                 title:
                   learnStage === 'guided'
-                    ? `Opponent played ${opponentMove.san} → play ${nextStudent.san}`
-                    : `Opponent played ${opponentMove.san}`,
+                    ? `Step ${stepNum}: Play ${nextStudent.san} (${nextStudent.from} → ${nextStudent.to})`
+                    : 'Your turn — play the response',
                 body:
                   learnStage === 'guided'
                     ? nextStudent.why
-                    : 'Your turn — play the book response from memory.',
+                    : `How do you answer ${opponentMove.san}?`,
                 watchOut: learnStage === 'guided' ? nextStudent.watchOut : undefined,
               });
             }
-          }, 360);
+          }, 480);
         }
         return;
       }
@@ -1708,11 +1739,11 @@ export function PracticeStudio({
         <div className="mode-tabs" role="tablist" aria-label="Study mode">
           {(
             [
-              ['guide', 'Guide', BookMarked],
-              ['outline', 'Outline', MapIcon],
-              ['learn', 'Learn', BookOpen],
+              ['learn', 'Practice', BookOpen],
               ['drill', 'Drill', Repeat],
               ['spar', 'Spar', Swords],
+              ['outline', 'Outline', MapIcon],
+              ['guide', 'Guide', BookMarked],
             ] as const
           ).map(([id, label, Icon]) => (
             <button
@@ -1756,9 +1787,13 @@ export function PracticeStudio({
           <GuideView
             opening={opening}
             onHighlightSquare={setHighlightedSquare}
-            onLaunchMode={(targetMode, varId) => {
+            onLaunchMode={(targetMode, varId, targetLearnStage) => {
+              const nextV = varId ? opening.variations.find((v) => v.id === varId) : variation;
               if (varId) onSelectVariation(varId);
               onChangeMode(targetMode);
+              if (targetMode === 'learn' && targetLearnStage && nextV) {
+                schedule(() => startLearnStage(targetLearnStage, nextV), 0);
+              }
             }}
           />
         )}
@@ -1779,213 +1814,348 @@ export function PracticeStudio({
               playSound('move', 0.22);
             }}
             onHighlightSquare={setHighlightedSquare}
-            onLaunchMode={(targetMode, varId) => {
+            onLaunchMode={(targetMode, varId, targetLearnStage) => {
+              const nextV = opening.variations.find((v) => v.id === varId) ?? variation;
               onSelectVariation(varId);
               onChangeMode(targetMode);
+              if (targetMode === 'learn' && targetLearnStage) {
+                schedule(() => startLearnStage(targetLearnStage, nextV), 0);
+              }
             }}
           />
         )}
 
-        {/* LEARN TAB */}
-        {mode === 'learn' && (
-          <>
-            <div className="panel-body" key={`learn-${variation.id}-${learnStage}`}>
-              {/* Neutral Stage Pills (heat colors reserved strictly for mastery!) */}
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <span className={`stage-pill ${learnStage === 'guided' ? 'active' : 'done'}`}>
-                    1. Guided
-                  </span>
-                  <span
-                    className={`stage-pill ${
-                      learnStage === 'recall' ? 'active' : learnStage === 'plan' ? 'done' : ''
-                    }`}
-                  >
-                    2. From memory
-                  </span>
-                  <span className={`stage-pill ${learnStage === 'plan' ? 'active' : ''}`}>
-                    3. Plan
-                  </span>
-                </div>
-                <span className="tabular" style={{ fontSize: 13, color: 'var(--ink-2)' }}>
-                  Move {Math.min(learnPly, variation.moves.length)}/{variation.moves.length}
-                </span>
-              </div>
+        {/* PRACTICE / WALKTHROUGH TAB */}
+        {mode === 'learn' && (() => {
+          const guideData = OPENING_GUIDES[opening.id];
+          const studentTotal = variation.moves.filter((m) => m.isStudentMove).length;
+          const studentDone = variation.moves.slice(0, learnPly).filter((m) => m.isStudentMove).length;
+          const playedMoves = variation.moves.slice(0, learnPly);
 
-              {trapPlayback?.active ? (
-                <div className="coach-card feedback-bad">
-                  <span className="coach-slot-label" style={{ color: '#ff8ea1' }}>
-                    <AlertTriangle size={14} />
-                    Trap Consequence Demo
-                  </span>
-                  <p className="coach-copy">
-                    <CoachText text={trapPlayback.caption} onHighlightSquare={setHighlightedSquare} />
-                  </p>
-                </div>
-              ) : learnInspectPly !== null && variation.moves[learnInspectPly - 1] ? (
-                <div className="coach-card">
-                  <span className="coach-slot-label">
-                    Reviewing {Math.ceil(learnInspectPly / 2)}
-                    {variation.moves[learnInspectPly - 1].turn === 'w' ? '.' : '…'}
-                    {variation.moves[learnInspectPly - 1].san}
-                  </span>
-                  <p className="coach-copy">
-                    <CoachText text={variation.moves[learnInspectPly - 1].why} onHighlightSquare={setHighlightedSquare} />
-                  </p>
-                  {variation.moves[learnInspectPly - 1].watchOut && (
-                    <div className="coach-watch">
-                      <strong>Watch out: </strong>
-                      <CoachText text={variation.moves[learnInspectPly - 1].watchOut!} onHighlightSquare={setHighlightedSquare} />
-                    </div>
-                  )}
-                </div>
-              ) : (
-                learnFeedback && (
-                  <div className={`coach-card feedback-${learnFeedback.tone}`}>
-                    <span className="coach-slot-label">{learnFeedback.title}</span>
-                    <p className="coach-copy" key={learnFeedback.body}>
-                      <CoachText text={learnFeedback.body} onHighlightSquare={setHighlightedSquare} />
-                    </p>
-                    {learnFeedback.watchOut && (
-                      <div className="coach-watch">
-                        <strong>Watch out: </strong>
-                        <CoachText text={learnFeedback.watchOut} onHighlightSquare={setHighlightedSquare} />
-                      </div>
-                    )}
-                  </div>
-                )
-              )}
-
-              {currentLearnMove?.trapDemo && !trapPlayback && learnStage !== 'plan' && (
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  style={{ justifyContent: 'flex-start' }}
-                  onClick={() => runTrapDemo(currentLearnMove)}
-                >
-                  <Eye size={15} color="var(--bad)" />
-                  See why {currentLearnMove.trapDemo.wrongSan}?? falls into {currentLearnMove.trapDemo.title}
-                </button>
-              )}
-
-              {/* Clickable move pills in Learn: tap any played move to inspect why, tap again to resume */}
-              <div className="move-chain-row">
-                {variation.moves.map((mv, idx) => {
-                  const done = idx < learnPly;
-                  const current = idx === learnPly && learnStage !== 'plan';
-                  const inspecting = learnInspectPly === idx + 1;
-                  return (
-                    <button
-                      key={`${mv.ply}-${mv.uci}`}
-                      type="button"
-                      disabled={!done}
-                      className={`move-pill ${mv.isStudentMove ? '' : 'opponent'} ${
-                        inspecting || (current && learnInspectPly === null) ? 'selected' : ''
-                      }`}
-                      style={{ opacity: done ? 1 : current ? 0.95 : 0.35, cursor: done ? 'pointer' : 'default' }}
-                      onClick={() => {
-                        if (!done) return;
-                        setLearnInspectPly(inspecting ? null : idx + 1);
-                      }}
-                    >
-                      {mv.turn === 'w' ? `${Math.ceil(mv.ply / 2)}.` : ''}
-                      {done || (learnStage === 'guided' && current) ? mv.san : '•••'}
-                    </button>
-                  );
-                })}
-                {learnInspectPly !== null && (
+          return (
+            <>
+              <div className="panel-body" key={`learn-${variation.id}-${learnStage}`}>
+                {/* 1-Click Switcher: Walk through with me <-> Practice by myself */}
+                <div className="practice-toggle" role="group" aria-label="Practice style">
                   <button
                     type="button"
-                    className="btn-ghost"
-                    style={{ height: 28, fontSize: 12 }}
-                    onClick={() => setLearnInspectPly(null)}
+                    className={`practice-toggle-btn ${learnStage === 'guided' || (learnStage === 'plan' && learnLastStage === 'guided') ? 'active' : ''}`}
+                    onClick={() => startLearnStage('guided', variation)}
                   >
-                    Resume play →
+                    Walk through with me
+                  </button>
+                  <button
+                    type="button"
+                    className={`practice-toggle-btn ${learnStage === 'recall' || (learnStage === 'plan' && learnLastStage === 'recall') ? 'active' : ''}`}
+                    onClick={() => startLearnStage('recall', variation)}
+                  >
+                    Practice by myself
+                  </button>
+                </div>
+
+                {/* Progress bar (never spoils upcoming moves!) */}
+                {learnStage !== 'plan' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: 'var(--ink-2)' }}>
+                      <span>{variation.name}</span>
+                      <span className="tabular">
+                        Your move {Math.min(studentDone + 1, studentTotal)} of {studentTotal}
+                      </span>
+                    </div>
+                    <div className="progress-track">
+                      {Array.from({ length: studentTotal }).map((_, i) => (
+                        <div
+                          key={i}
+                          className={`progress-seg ${
+                            i < studentDone ? 'done' : i === studentDone ? 'current' : ''
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Dedicated Opponent Response Callout — explains HOW and WHY the opponent replied */}
+                {learnOpponentNote && learnStage !== 'plan' && !trapPlayback && learnInspectPly === null && (
+                  <div className="opponent-callout" key={`${learnPly}-${learnOpponentNote.san}`}>
+                    <span className="coach-slot-label" style={{ color: 'var(--accent)' }}>
+                      Opponent responds: {learnOpponentNote.san}
+                    </span>
+                    <div style={{ fontSize: 14, color: 'var(--ink)', lineHeight: 1.48 }}>
+                      <CoachText text={learnOpponentNote.why} onHighlightSquare={setHighlightedSquare} />
+                    </div>
+                  </div>
+                )}
+
+                {/* Active Coach Prompt / Trap Demo / Inspected Past Move */}
+                {trapPlayback?.active ? (
+                  <div className="coach-card feedback-bad">
+                    <span className="coach-slot-label" style={{ color: '#ff8ea1' }}>
+                      <AlertTriangle size={14} />
+                      Trap Consequence Demo
+                    </span>
+                    <p className="coach-copy">
+                      <CoachText text={trapPlayback.caption} onHighlightSquare={setHighlightedSquare} />
+                    </p>
+                  </div>
+                ) : learnInspectPly !== null && variation.moves[learnInspectPly - 1] ? (
+                  <div className="coach-card">
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span className="coach-slot-label">
+                        Reviewing {Math.ceil(learnInspectPly / 2)}
+                        {variation.moves[learnInspectPly - 1].turn === 'w' ? '.' : '…'}
+                        {variation.moves[learnInspectPly - 1].san}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        style={{ height: 26, fontSize: 12 }}
+                        onClick={() => setLearnInspectPly(null)}
+                      >
+                        Resume →
+                      </button>
+                    </div>
+                    <p className="coach-copy">
+                      <CoachText text={variation.moves[learnInspectPly - 1].why} onHighlightSquare={setHighlightedSquare} />
+                    </p>
+                  </div>
+                ) : (
+                  learnFeedback && (
+                    <div className={`coach-card feedback-${learnFeedback.tone}`}>
+                      <span className="coach-slot-label">{learnFeedback.title}</span>
+                      <p className="coach-copy" key={learnFeedback.body}>
+                        <CoachText text={learnFeedback.body} onHighlightSquare={setHighlightedSquare} />
+                      </p>
+                      {learnFeedback.watchOut && (
+                        <div className="coach-watch">
+                          <strong>Watch out: </strong>
+                          <CoachText text={learnFeedback.watchOut} onHighlightSquare={setHighlightedSquare} />
+                        </div>
+                      )}
+                    </div>
+                  )
+                )}
+
+                {currentLearnMove?.trapDemo && !trapPlayback && learnStage !== 'plan' && (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    style={{ justifyContent: 'flex-start' }}
+                    onClick={() => runTrapDemo(currentLearnMove)}
+                  >
+                    <Eye size={15} color="var(--bad)" />
+                    See why {currentLearnMove.trapDemo.wrongSan}?? falls into {currentLearnMove.trapDemo.title}
                   </button>
                 )}
-              </div>
 
-              {learnStage === 'plan' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 14, borderTop: '1px solid var(--line)', paddingTop: 14 }}>
-                  <div>
-                    <span className="coach-slot-label" style={{ color: 'var(--good)' }}>
-                      <CheckCircle2 size={14} />
-                      What now? Your Middlegame Plan
+                {/* Moves played so far (only revealed after playing — tap any past move to review!) */}
+                {playedMoves.length > 0 && learnStage !== 'plan' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <span className="coach-slot-label" style={{ fontSize: 11 }}>
+                      Played so far (tap any move to review)
                     </span>
-                    <ul style={{ margin: '8px 0 0', paddingLeft: 18, display: 'grid', gap: 6, fontSize: 15 }}>
-                      {variation.plan.goals.map((goal, i) => (
-                        <li key={i}>
-                          <CoachText text={goal} onHighlightSquare={setHighlightedSquare} />
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  <div className="coach-watch">
-                    <strong>Danger square ({variation.plan.dangerSquare}): </strong>
-                    <CoachText text={variation.plan.dangerNote} onHighlightSquare={setHighlightedSquare} />
-                  </div>
-
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    <strong style={{ fontSize: 15 }}>{variation.plan.question}</strong>
-                    <div className="quiz-options">
-                      {variation.plan.answers.map((ans, idx) => {
-                        const picked = planAnswerIdx === idx;
-                        const isRight = idx === variation.plan.correctIndex;
-                        const cls =
-                          planAnswerIdx === null ? '' : isRight ? 'correct' : picked ? 'wrong' : '';
+                    <div className="move-chain-row">
+                      {playedMoves.map((mv, idx) => {
+                        const inspecting = learnInspectPly === idx + 1;
                         return (
                           <button
-                            key={idx}
+                            key={`${mv.ply}-${mv.uci}`}
                             type="button"
-                            className={`quiz-option ${cls}`}
-                            onClick={() => {
-                              setPlanAnswerIdx(idx);
-                              playSound(isRight ? 'correct' : 'wrong');
-                            }}
+                            className={`move-pill ${mv.isStudentMove ? '' : 'opponent'} ${inspecting ? 'selected' : ''}`}
+                            onClick={() => setLearnInspectPly(inspecting ? null : idx + 1)}
                           >
-                            {ans}
+                            {mv.turn === 'w' ? `${Math.ceil(mv.ply / 2)}.` : ''}
+                            {mv.san}
                           </button>
                         );
                       })}
                     </div>
                   </div>
-                </div>
-              )}
-            </div>
+                )}
 
-            <div className="panel-footer">
-              {learnStage === 'plan' ? (
-                <>
-                  <button type="button" className="btn-primary" onClick={() => onChangeMode('drill')}>
-                    <Repeat size={15} />
-                    Drill this line
-                  </button>
-                  {nextVariation && (
+                {/* COMPLETION WRAP-UP: Benefits + Gambit Counters + Middlegame Plan */}
+                {learnStage === 'plan' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                    {/* 1. Benefits of this opening */}
+                    {guideData && (
+                      <section style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        <span className="coach-slot-label" style={{ color: 'var(--good)' }}>
+                          <CheckCircle2 size={14} />
+                          Benefits of the {opening.shortName}
+                        </span>
+                        <ul className="benefit-list">
+                          {guideData.benefits.map((b, i) => (
+                            <li key={i} className="benefit-item">
+                              <CheckCircle2 size={15} color="var(--good)" style={{ marginTop: 3 }} />
+                              <span>
+                                <CoachText text={b} onHighlightSquare={setHighlightedSquare} />
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
+                    )}
+
+                    {/* 2. Gambits & tricky moves opponents try — and how to counter them */}
+                    {guideData && guideData.counters.length > 0 && (
+                      <section style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        <span className="coach-slot-label">
+                          How to counter gambits &amp; tricky moves
+                        </span>
+                        {guideData.counters.map((c) => {
+                          const isCurrent = c.variationId === variation.id;
+                          return (
+                            <div key={c.variationId} className="counter-card">
+                              <div className="counter-card-head">
+                                <strong style={{ fontSize: 14, color: 'var(--ink)' }}>{c.name}</strong>
+                                {!isCurrent && (
+                                  <button
+                                    type="button"
+                                    className="btn-secondary"
+                                    style={{ height: 28, padding: '0 10px', fontSize: 12 }}
+                                    onClick={() => {
+                                      onSelectVariation(c.variationId);
+                                      const nextV = opening.variations.find((v) => v.id === c.variationId);
+                                      if (nextV) startLearnStage('guided', nextV);
+                                    }}
+                                  >
+                                    Walk through counter
+                                    <ArrowRight size={13} />
+                                  </button>
+                                )}
+                              </div>
+                              <div style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.45 }}>
+                                <strong style={{ color: '#f6b9c3' }}>Their idea:</strong>{' '}
+                                <CoachText text={c.threat} onHighlightSquare={setHighlightedSquare} />
+                              </div>
+                              <div style={{ fontSize: 13, color: 'var(--ink)', lineHeight: 1.45 }}>
+                                <strong style={{ color: 'var(--accent)' }}>Your counter:</strong>{' '}
+                                <CoachText text={c.counter} onHighlightSquare={setHighlightedSquare} />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </section>
+                    )}
+
+                    {/* 3. What to do next (Middlegame Plan + Optional Quick Check) */}
+                    <section style={{ display: 'flex', flexDirection: 'column', gap: 8, borderTop: '1px solid var(--line)', paddingTop: 12 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <span className="coach-slot-label">What to do next (Middlegame)</span>
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          style={{ height: 26, fontSize: 12 }}
+                          onClick={() => setShowPlanQuiz((q) => !q)}
+                        >
+                          {showPlanQuiz ? 'Hide quiz' : 'Quick check'}
+                        </button>
+                      </div>
+                      <ul style={{ margin: 0, paddingLeft: 18, display: 'grid', gap: 5, fontSize: 14, color: 'var(--ink-2)' }}>
+                        {variation.plan.goals.map((goal, i) => (
+                          <li key={i}>
+                            <CoachText text={goal} onHighlightSquare={setHighlightedSquare} />
+                          </li>
+                        ))}
+                      </ul>
+                      {showPlanQuiz && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 6 }}>
+                          <strong style={{ fontSize: 14 }}>{variation.plan.question}</strong>
+                          <div className="quiz-options">
+                            {variation.plan.answers.map((ans, idx) => {
+                              const picked = planAnswerIdx === idx;
+                              const isRight = idx === variation.plan.correctIndex;
+                              const cls =
+                                planAnswerIdx === null ? '' : isRight ? 'correct' : picked ? 'wrong' : '';
+                              return (
+                                <button
+                                  key={idx}
+                                  type="button"
+                                  className={`quiz-option ${cls}`}
+                                  onClick={() => {
+                                    setPlanAnswerIdx(idx);
+                                    playSound(isRight ? 'correct' : 'wrong');
+                                  }}
+                                >
+                                  {ans}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </section>
+                  </div>
+                )}
+              </div>
+
+              {/* Pinned Bottom Practice Actions */}
+              <div className="panel-footer" style={{ flexWrap: 'wrap' }}>
+                {learnStage === 'plan' ? (
+                  <>
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      onClick={() => startLearnStage('recall', variation)}
+                    >
+                      <Repeat size={15} />
+                      Practice by myself
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => startLearnStage('guided', variation)}
+                    >
+                      Walk through again
+                    </button>
+                    <div style={{ flex: 1 }} />
+                    {nextVariation && (
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        onClick={() => {
+                          onSelectVariation(nextVariation.id);
+                          startLearnStage('guided', nextVariation);
+                        }}
+                      >
+                        Next: {nextVariation.name}
+                        <ArrowRight size={14} />
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <>
                     <button
                       type="button"
                       className="btn-ghost"
-                      onClick={() => onSelectVariation(nextVariation.id)}
+                      onClick={() => onChangeMode('guide')}
                     >
-                      Next: {nextVariation.name}
-                      <ArrowRight size={14} />
+                      Guide &amp; Videos
                     </button>
-                  )}
-                </>
-              ) : (
-                <>
-                  <button type="button" className="btn-ghost" onClick={() => onChangeMode('outline')}>
-                    Outline
-                  </button>
-                  <div style={{ flex: 1 }} />
-                  <button type="button" className="btn-secondary" onClick={() => startLearnStage('recall', variation)}>
-                    Skip to From memory
-                  </button>
-                </>
-              )}
-            </div>
-          </>
-        )}
+                    <div style={{ flex: 1 }} />
+                    {learnStage === 'guided' ? (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => startLearnStage('recall', variation)}
+                      >
+                        Try by myself
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => startLearnStage('guided', variation)}
+                      >
+                        Walk through with me
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            </>
+          );
+        })()}
 
         {/* DRILL TAB */}
         {mode === 'drill' && (

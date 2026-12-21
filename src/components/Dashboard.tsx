@@ -9,7 +9,12 @@ interface DashboardProps {
   repertoire: CompiledRepertoire;
   store: ProgressStore;
   boardTheme: BoardTheme;
-  onOpenCourse: (openingId: string, variationId?: string, mode?: StudioMode) => void;
+  onOpenCourse: (
+    openingId: string,
+    variationId?: string,
+    mode?: StudioMode,
+    learnStage?: 'guided' | 'recall'
+  ) => void;
   onStartDueReps: () => void;
   onStartBlitz: () => void;
   onOpenScout: () => void;
@@ -64,11 +69,11 @@ export function Dashboard({
         className={`course-card ${isLater ? 'later' : ''}`}
         role="button"
         tabIndex={0}
-        onClick={() => onOpenCourse(opening.id, opening.variations[0]?.id, heat.score === 0 ? 'guide' : 'outline')}
+        onClick={() => onOpenCourse(opening.id, opening.variations[0]?.id, 'learn', 'guided')}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
-            onOpenCourse(opening.id, opening.variations[0]?.id, heat.score === 0 ? 'guide' : 'outline');
+            onOpenCourse(opening.id, opening.variations[0]?.id, 'learn', 'guided');
           }
         }}
       >
@@ -102,7 +107,7 @@ export function Dashboard({
                   onMouseLeave={() => setHoveredVar((cur) => ({ ...cur, [opening.id]: null }))}
                   onClick={(e) => {
                     e.stopPropagation();
-                    onOpenCourse(opening.id, variation.id, 'outline');
+                    onOpenCourse(opening.id, variation.id, 'learn', 'guided');
                   }}
                 />
               );
@@ -156,27 +161,47 @@ export function Dashboard({
         </div>
 
         <div className="dash-meta" style={{ flexDirection: 'column', alignItems: 'flex-end', gap: 10 }}>
-          {dueCount > 0 ? (
-            <button type="button" className="btn-primary" onClick={onStartDueReps}>
-              <Play size={16} fill="currentColor" />
-              Start reps
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="btn-primary"
-              onClick={() =>
-                onOpenCourse(
-                  whiteOpenings[0].id,
-                  whiteOpenings[0].variations[0].id,
-                  learnedCardsCount > 0 ? 'spar' : 'learn'
-                )
-              }
-            >
-              {learnedCardsCount > 0 ? <Swords size={16} /> : <Play size={16} fill="currentColor" />}
-              {learnedCardsCount > 0 ? 'Spar a line' : 'Learn Italian Game'}
-            </button>
-          )}
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+            {dueCount > 0 ? (
+              <button type="button" className="btn-primary" onClick={onStartDueReps}>
+                <Play size={16} fill="currentColor" />
+                Start reps
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() =>
+                    onOpenCourse(
+                      whiteOpenings[0].id,
+                      whiteOpenings[0].variations[0].id,
+                      'learn',
+                      'guided'
+                    )
+                  }
+                >
+                  <Play size={16} fill="currentColor" />
+                  Walk through Italian Game
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() =>
+                    onOpenCourse(
+                      whiteOpenings[0].id,
+                      whiteOpenings[0].variations[0].id,
+                      learnedCardsCount > 0 ? 'spar' : 'learn',
+                      'recall'
+                    )
+                  }
+                >
+                  {learnedCardsCount > 0 ? <Swords size={15} /> : null}
+                  {learnedCardsCount > 0 ? 'Spar a line' : 'Practice by myself'}
+                </button>
+              </>
+            )}
+          </div>
 
           <div
             className="streak-chip"
