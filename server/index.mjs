@@ -33,6 +33,8 @@ loadEnvFile(path.join(ROOT, '.env'));
 
 const PORT = parseInt(process.env.PORT || '5175', 10);
 const HOST = process.env.HOST || '0.0.0.0';
+const EXTRA_PORT = process.env.EXTRA_PORT ? parseInt(process.env.EXTRA_PORT, 10) : null;
+const EXTRA_HOST = process.env.EXTRA_HOST || '0.0.0.0';
 const GOOGLE_CLIENT_ID = (process.env.GOOGLE_CLIENT_ID || '').trim();
 const SESSION_COOKIE = 'offbook_sid';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -546,7 +548,7 @@ function serveStatic(req, res, urlObj) {
   fs.createReadStream(filePath).pipe(res);
 }
 
-const server = http.createServer(async (req, res) => {
+async function handleRequest(req, res) {
   try {
     const urlObj = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`);
     if (urlObj.pathname.startsWith('/api/')) {
@@ -563,7 +565,9 @@ const server = http.createServer(async (req, res) => {
     console.error('[offbook-server]', err);
     sendJson(res, 500, { error: err instanceof Error ? err.message : 'Server error' });
   }
-});
+}
+
+const server = http.createServer(handleRequest);
 
 server.listen(PORT, HOST, () => {
   console.log(`[offbook] serving ${DIST_DIR} + SQLite (${DB_PATH}) on http://${HOST}:${PORT}`);
@@ -571,3 +575,10 @@ server.listen(PORT, HOST, () => {
     console.log('[offbook] Google Sign-In enabled');
   }
 });
+
+if (EXTRA_PORT && EXTRA_PORT !== PORT) {
+  const extraServer = http.createServer(handleRequest);
+  extraServer.listen(EXTRA_PORT, EXTRA_HOST, () => {
+    console.log(`[offbook] direct fallback listener on http://${EXTRA_HOST}:${EXTRA_PORT}`);
+  });
+}
