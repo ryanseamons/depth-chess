@@ -17,7 +17,10 @@ for (const bot of BOTS)
 const loss = new Map(BOTS.map((bot) => [bot.id, { sum: 0, n: 0, blunders: 0 }]));
 const score = new Map<string, number>();
 const jobs: Array<{ low: Bot; high: Bot; highIsWhite: boolean }> = [];
+// Name a bot to check only that one against the bot below it: npm run verify:bots 40 dex
+const only = process.argv[3];
 for (let i = 1; i < BOTS.length; i++)
+  if (!only || BOTS[i].id === only)
   for (let g = 0; g < (BOTS[i].drift ? GAMES : 4); g++) jobs.push({ low: BOTS[i - 1], high: BOTS[i], highIsWhite: g % 2 === 0 });
 
 async function worker() {
@@ -48,7 +51,9 @@ async function worker() {
 await Promise.all(Array.from({ length: WORKERS }, worker));
 
 let bad = 0;
-for (const [i, bot] of BOTS.entries()) {
+const played = BOTS.filter((bot) => loss.get(bot.id)!.n);
+for (const bot of played) {
+  const i = score.has(bot.id) || !only ? BOTS.indexOf(bot) : 0;
   const { sum, n, blunders } = loss.get(bot.id)!;
   const beat = i ? Math.round((100 * (score.get(bot.id) ?? 0)) / (bot.drift ? GAMES : 4)) : null;
   if (beat !== null && beat < 55) bad++;
