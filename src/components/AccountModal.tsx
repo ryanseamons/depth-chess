@@ -20,7 +20,10 @@ interface AccountModalProps {
   googleClientId: string | null;
   tailscaleLogin: string | null;
   syncStatus: 'idle' | 'syncing' | 'synced' | 'offline';
-  currentStore: ProgressStore;
+  /** Played in this browser before giving a name. It always goes with whoever signs in. */
+  guestProgress?: ProgressStore;
+  /** First visit: ask who's playing. */
+  welcome: boolean;
   onAuthChange: (res: AuthActionResponse) => void;
   onLoggedOut: () => void;
 }
@@ -33,13 +36,14 @@ export function AccountModal({
   googleClientId,
   tailscaleLogin,
   syncStatus,
-  currentStore,
+  guestProgress,
+  welcome,
   onAuthChange,
   onLoggedOut,
 }: AccountModalProps) {
   const [newName, setNewName] = useState('');
   const [newPin, setNewPin] = useState('');
-  const [mergeCurrent, setMergeCurrent] = useState(false);
+  const [showPin, setShowPin] = useState(false);
   const [pinPromptId, setPinPromptId] = useState<string | null>(null);
   const [pinInput, setPinInput] = useState('');
   const [busy, setBusy] = useState(false);
@@ -74,7 +78,7 @@ export function AccountModal({
             setBusy(true);
             setError(null);
             try {
-              const res = await signInWithGoogleCredential(resp.credential, currentStore);
+              const res = await signInWithGoogleCredential(resp.credential, guestProgress);
               onAuthChange(res);
               onClose();
             } catch (err) {
@@ -95,7 +99,7 @@ export function AccountModal({
     return () => {
       cancelled = true;
     };
-  }, [open, googleClientId, currentStore, onAuthChange, onClose]);
+  }, [open, googleClientId, guestProgress, onAuthChange, onClose]);
 
   if (!open) return null;
 
@@ -113,7 +117,7 @@ export function AccountModal({
     setBusy(true);
     setError(null);
     try {
-      const res = await selectProfile(profile.id, profile.hasPin ? pinInput : undefined);
+      const res = await selectProfile(profile.id, profile.hasPin ? pinInput : undefined, guestProgress);
       setPinPromptId(null);
       setPinInput('');
       onAuthChange(res);
@@ -134,7 +138,7 @@ export function AccountModal({
       const res = await createProfile(
         newName.trim(),
         newPin.trim(),
-        mergeCurrent ? currentStore : undefined
+        guestProgress
       );
       setNewName('');
       setNewPin('');
@@ -167,15 +171,15 @@ export function AccountModal({
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
           <div>
             <h3 className="display" style={{ margin: 0, fontSize: 20 }}>
-              Player Profiles &amp; Sync
+              {user ? `Playing as ${user.name}` : 'Who’s playing?'}
             </h3>
             <div style={{ fontSize: 13, color: 'var(--ink-2)', marginTop: 2, display: 'flex', alignItems: 'center', gap: 6 }}>
               <Cloud size={13} color={syncStatus === 'synced' ? 'var(--good)' : 'var(--ink-3)'} />
               {syncStatus === 'offline'
-                ? 'Local browser only (server offline)'
+                ? 'Saved in this browser. It will sync when Offbook is reachable.'
                 : user
-                  ? `Signed in as ${user.name} · synced to SQLite across devices`
-                  : 'Pick or create a profile to sync progress across Tailscale devices'}
+                  ? 'Everything you do is saved automatically'
+                  : 'Pick your name and everything you do is saved'}
             </div>
           </div>
           {user && (
@@ -208,7 +212,7 @@ export function AccountModal({
         {/* Existing Profiles */}
         {profiles.length > 0 && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <span className="coach-slot-label">Switch player</span>
+            <span className="coach-slot-label">{user ? 'Switch player' : 'Players'}</span>
             {profiles.map((p) => {
               const active = p.id === user?.id;
               const promptingPin = pinPromptId === p.id;
@@ -236,12 +240,9 @@ export function AccountModal({
                         <div style={{ fontWeight: 600, fontSize: 14, display: 'flex', alignItems: 'center', gap: 6 }}>
                           <span>{p.name}</span>
                           {p.hasPin && <Lock size={12} color="var(--ink-3)" />}
-                          {p.provider === 'google' && <span className="freq-chip">Google</span>}
-                          {p.provider === 'tailscale' && <span className="freq-chip">Tailscale</span>}
                         </div>
                         <div style={{ fontSize: 12, color: 'var(--ink-2)' }}>
                           {p.learnedCards} learned move{p.learnedCards === 1 ? '' : 's'}
-                          {p.email ? ` · ${p.email}` : ''}
                         </div>
                       </div>
                     </div>
@@ -301,46 +302,41 @@ export function AccountModal({
         >
           <span className="coach-slot-label">
             <User size={13} />
-            Create a player profile
+            {profiles.length > 0 ? 'Someone new' : 'What’s your name?'}
           </span>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <input
-              type="text"
-              className="text-input"
-              style={{ minWidth: 0, flex: 1.5, height: 38 }}
-              placeholder="Player name (e.g. Alex, Sam)"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              maxLength={40}
-            />
+          <input
+            type="text"
+            className="text-input"
+            placeholder="Your first name"
+            aria-label="Your first name"
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            maxLength={40}
+            autoComplete="given-name"
+          />
+          {showPin ? (
             <input
               type="password"
               inputMode="numeric"
               className="text-input"
-              style={{ minWidth: 0, flex: 0.9, height: 38 }}
-              placeholder="PIN (optional)"
+              placeholder="4 to 8 digit PIN"
+              aria-label="PIN"
               value={newPin}
               onChange={(e) => setNewPin(e.target.value)}
               maxLength={8}
             />
-          </div>
-          {!user && Object.keys(currentStore.reviews).length > 0 && (
-            <label style={{ fontSize: 13, color: 'var(--ink-2)', display: 'flex', alignItems: 'center', gap: 7 }}>
-              <input
-                type="checkbox"
-                checked={mergeCurrent}
-                onChange={(e) => setMergeCurrent(e.target.checked)}
-              />
-              Keep my existing browser progress in this profile
-            </label>
-          )}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 2 }}>
-            <button type="button" className="btn-ghost" onClick={onClose}>
-              Close
+          ) : (
+            <button type="button" className="link-btn" onClick={() => setShowPin(true)}>
+              Add a PIN so nobody else can play as you
             </button>
-            <button type="submit" className="btn-primary" style={{ height: 38 }} disabled={busy || !newName.trim()}>
+          )}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 2 }}>
+            <button type="button" className="btn-ghost" onClick={onClose}>
+              {welcome ? 'Just look around' : 'Close'}
+            </button>
+            <button type="submit" className="btn-primary" disabled={busy || !newName.trim()}>
               <Plus size={15} />
-              Create profile
+              Start
             </button>
           </div>
         </form>

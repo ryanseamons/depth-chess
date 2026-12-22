@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Download, Flame, Lock, Play, Swords, Upload, Zap } from 'lucide-react';
 import type { BoardTheme, CompiledOpening, CompiledRepertoire, ProgressStore, StudioMode } from '../types';
-import { getDueQueue, getOpeningHeat, getStreakInfo, getVariationHeat } from '../engine/srs';
+import { getDueQueue, getNextStep, getOpeningHeat, getStreakInfo, getVariationHeat } from '../engine/srs';
 import { MiniBoard } from './MiniBoard';
 import { HEAT_LABELS, HeatLegend } from './HeatBadge';
 
@@ -49,11 +49,12 @@ export function Dashboard({
   const learnedCardsCount = Object.values(store.reviews).filter((r) => r.attempts > 0).length;
   const blitzUnlocked = learnedCardsCount >= 8;
 
-  // Pick the best Hero preview position
-  const heroOpening =
-    dueQueue.length > 0
-      ? repertoire.openingById[dueQueue[0].openingId] ?? whiteOpenings[0]
-      : whiteOpenings[0];
+  // One clear next thing: reviews that are due, then finish what was started, then the next new line.
+  const next = getNextStep(repertoire, store);
+  const heroOpening = repertoire.openingById[next.openingId];
+  const nextLine = repertoire.variationById[next.variationId];
+  const nextMoves = nextLine.studentCardIds.length;
+  const started = Object.keys(store.walkthroughs ?? {}).length > 0 || learnedCardsCount > 0;
 
   const renderCard = (opening: CompiledOpening) => {
     const heat = getOpeningHeat(opening, store);
@@ -61,7 +62,8 @@ export function Dashboard({
     const hoveredVariation = activeHoverId
       ? opening.variations.find((v) => v.id === activeHoverId)
       : null;
-    const isLater = !opening.starter && heat.score === 0;
+    const walkedCount = opening.variations.filter((v) => store.walkthroughs?.[v.id]).length;
+    const isLater = !opening.starter && heat.score === 0 && walkedCount === 0;
 
     return (
       <div
@@ -100,9 +102,9 @@ export function Dashboard({
                 <button
                   key={variation.id}
                   type="button"
-                  className={`strip-cell heat-bg-${vHeat.level}`}
-                  title={`${variation.name} — ${HEAT_LABELS[vHeat.level]} (${vHeat.score}%)`}
-                  aria-label={`${variation.name}: ${HEAT_LABELS[vHeat.level]}`}
+                  className={`strip-cell heat-bg-${vHeat.level} ${vHeat.level === 0 && store.walkthroughs?.[variation.id] ? 'walked' : ''}`}
+                  title={`${variation.name}: ${vHeat.level === 0 && store.walkthroughs?.[variation.id] ? 'Walked through' : HEAT_LABELS[vHeat.level]}`}
+                  aria-label={`${variation.name}: ${vHeat.level === 0 && store.walkthroughs?.[variation.id] ? 'Walked through' : HEAT_LABELS[vHeat.level]}`}
                   onMouseEnter={() => setHoveredVar((cur) => ({ ...cur, [opening.id]: variation.id }))}
                   onMouseLeave={() => setHoveredVar((cur) => ({ ...cur, [opening.id]: null }))}
                   onClick={(e) => {
@@ -118,7 +120,11 @@ export function Dashboard({
               {hoveredVariation ? hoveredVariation.name : `${opening.variations.length} variations`}
             </span>
             <span className={`heat-text-${heat.level}`} style={{ fontWeight: 600 }}>
-              {heat.dueCount > 0 ? `${heat.dueCount} due` : HEAT_LABELS[heat.level]}
+              {heat.dueCount > 0
+                ? `${heat.dueCount} due`
+                : heat.level === 0 && walkedCount > 0
+                  ? `${walkedCount} walked through`
+                  : HEAT_LABELS[heat.level]}
             </span>
           </div>
         </div>
@@ -143,19 +149,28 @@ export function Dashboard({
                 Grouped by color so the board flips at most once. Shared opening moves are never repeated twice.
               </p>
             </>
-          ) : learnedCardsCount > 0 ? (
+          ) : next.kind === 'solo' ? (
             <>
-              <h1 className="dash-headline">You’re done for today</h1>
+              <h1 className="dash-headline">Now try {nextLine.name} by yourself</h1>
               <p className="dash-sub">
-                Every learned position is still fresh. Test your reads in Spar or pick a new variation below.
+                You’ve walked through it. Play the {nextMoves} moves from memory and it goes into your reviews.
+              </p>
+            </>
+          ) : next.kind === 'walk' ? (
+            <>
+              <h1 className="dash-headline">
+                {started ? `Next: ${nextLine.name}` : `Start with the ${heroOpening.name}`}
+              </h1>
+              <p className="dash-sub">
+                {started
+                  ? `${heroOpening.name}. ${nextLine.spotCue}`
+                  : `Learn the idea behind ${nextMoves} moves, then play them from memory.`}
               </p>
             </>
           ) : (
             <>
-              <h1 className="dash-headline">Start with the Italian Game</h1>
-              <p className="dash-sub">
-                Learn the idea behind 6 moves, play them from memory, and see how to handle the biggest 700-Elo traps.
-              </p>
+              <h1 className="dash-headline">You know every line</h1>
+              <p className="dash-sub">Nothing is due. Test yourself in Spar.</p>
             </>
           )}
         </div>
@@ -168,38 +183,21 @@ export function Dashboard({
                 Start reps
               </button>
             ) : (
-              <>
-                <button
-                  type="button"
-                  className="btn-primary"
-                  onClick={() =>
-                    onOpenCourse(
-                      whiteOpenings[0].id,
-                      whiteOpenings[0].variations[0].id,
-                      'learn',
-                      'guided'
-                    )
-                  }
-                >
-                  <Play size={16} fill="currentColor" />
-                  Walk through Italian Game
-                </button>
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={() =>
-                    onOpenCourse(
-                      whiteOpenings[0].id,
-                      whiteOpenings[0].variations[0].id,
-                      learnedCardsCount > 0 ? 'spar' : 'learn',
-                      'recall'
-                    )
-                  }
-                >
-                  {learnedCardsCount > 0 ? <Swords size={15} /> : null}
-                  {learnedCardsCount > 0 ? 'Spar a line' : 'Practice by myself'}
-                </button>
-              </>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() =>
+                  onOpenCourse(
+                    next.openingId,
+                    next.variationId,
+                    next.kind === 'spar' ? 'spar' : 'learn',
+                    next.kind === 'solo' ? 'recall' : 'guided'
+                  )
+                }
+              >
+                {next.kind === 'spar' ? <Swords size={15} /> : <Play size={16} fill="currentColor" />}
+                {next.kind === 'solo' ? 'Play it by myself' : next.kind === 'walk' ? 'Walk me through it' : 'Spar'}
+              </button>
             )}
           </div>
 
@@ -276,7 +274,7 @@ export function Dashboard({
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <h3 className="display" style={{ margin: 0, fontSize: 20 }}>Progress Backup</h3>
             <p style={{ margin: 0, color: 'var(--ink-2)', fontSize: 14 }}>
-              All progress lives in this browser. Export a JSON file to move progress between a laptop and phone or tablet.
+              Your progress saves by itself. This is an extra copy you can keep.
             </p>
             <div style={{ display: 'flex', gap: 10 }}>
               <button type="button" className="btn-primary" onClick={onExportBackup}>

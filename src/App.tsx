@@ -1,31 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { BookOpen, Compass, LayoutGrid, Radar, User, Volume2, VolumeX, Zap } from 'lucide-react';
-import type { AppView, BoardTheme, ProgressStore, ScoutReport, StudioMode } from './types';
+import type { AppView, BoardTheme, ScoutReport, StudioMode } from './types';
 import { getCompiledRepertoire } from './engine/compiler';
-import {
-  createEmptyStore,
-  exportProgressJson,
-  getDueQueue,
-  importProgressJson,
-  loadProgress,
-  saveProgress,
-} from './engine/srs';
-import {
-  type AuthActionResponse,
-  type AuthUser,
-  type ProfileSummary,
-  fetchAuthMe,
-  pushProgressToServer,
-} from './engine/sync';
+import { exportProgressJson, getDueQueue, importProgressJson } from './engine/srs';
 import { setSoundMuted } from './utils/sound';
 import { AccountModal } from './components/AccountModal';
 import { Dashboard } from './components/Dashboard';
 import { PracticeStudio } from './components/PracticeStudio';
 import { ScoutView } from './components/ScoutView';
+import { usePlayer } from './components/usePlayer';
 
 export function App() {
   const repertoire = useMemo(() => getCompiledRepertoire(), []);
-  const [store, setStore] = useState<ProgressStore>(() => loadProgress());
   const [view, setView] = useState<AppView>('dashboard');
   const [openingId, setOpeningId] = useState<string>(repertoire.openings[0].id);
   const [variationId, setVariationId] = useState<string>(repertoire.openings[0].variations[0].id);
@@ -33,110 +19,19 @@ export function App() {
   const [learnStagePref, setLearnStagePref] = useState<'guided' | 'recall'>('guided');
   const [globalDueSession, setGlobalDueSession] = useState(false);
 
-  // Sync & Profiles state
+  const player = usePlayer();
+  const { store, user, updateStore, updateSettings, syncStatus } = player;
   const [accountOpen, setAccountOpen] = useState(false);
-  const [user, setUser] = useState<AuthUser | null>(null);
-  const [profiles, setProfiles] = useState<ProfileSummary[]>([]);
-  const [googleClientId, setGoogleClientId] = useState<string | null>(null);
-  const [tailscaleLogin, setTailscaleLogin] = useState<string | null>(null);
-  const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'offline'>('idle');
-  const skipNextPushRef = useRef(false);
-  const syncTimerRef = useRef<number | null>(null);
+  const [welcomed, setWelcomed] = useState(false);
+  // First visit on this computer: ask for a name before anything else.
+  const welcome = player.ready && !user && !welcomed && syncStatus !== 'offline';
 
-  // Bootstrap server identity & SQLite progress on mount
-  useEffect(() => {
-    let active = true;
-    fetchAuthMe().then((me) => {
-      if (!active) return;
-      if (!me) {
-        setSyncStatus('offline');
-        return;
-      }
-      setUser(me.user);
-      setProfiles(me.profiles);
-      setGoogleClientId(me.googleClientId);
-      setTailscaleLogin(me.tailscaleIdentity?.login ?? null);
-
-      if (me.user) {
-        if (me.progress) {
-          skipNextPushRef.current = true;
-          setStore(me.progress);
-          setSyncStatus('synced');
-        } else {
-          // Seed new profile with existing local browser progress if any
-          const local = loadProgress();
-          if (Object.keys(local.reviews).length > 0) {
-            void pushProgressToServer(local, true).then((res) => {
-              if (!active) return;
-              if (res) setSyncStatus('synced');
-            });
-          } else {
-            setSyncStatus('synced');
-          }
-        }
-      } else {
-        setSyncStatus('idle');
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  // Persist locally & debounce push to SQLite when signed in
   useEffect(() => {
     setSoundMuted(!store.soundEnabled);
-    saveProgress(store);
-
-    if (!user) return;
-    if (skipNextPushRef.current) {
-      skipNextPushRef.current = false;
-      return;
-    }
-
-    if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
-    setSyncStatus('syncing');
-    syncTimerRef.current = window.setTimeout(() => {
-      void pushProgressToServer(store, false).then((res) => {
-        setSyncStatus(res ? 'synced' : 'offline');
-      });
-    }, 350);
-
-    return () => {
-      if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
-    };
-  }, [store, user]);
-
-  const handleAuthChange = (res: AuthActionResponse) => {
-    setUser(res.user);
-    setProfiles(res.profiles);
-    skipNextPushRef.current = true;
-    setStore(res.progress ?? createEmptyStore());
-    setSyncStatus('synced');
-  };
-
-  const handleLoggedOut = () => {
-    setUser(null);
-    setSyncStatus('idle');
-    // Refresh profile list / Tailscale state
-    void fetchAuthMe().then((me) => {
-      if (!me) return;
-      setProfiles(me.profiles);
-      setUser(me.user);
-      if (me.user && me.progress) {
-        skipNextPushRef.current = true;
-        setStore(me.progress);
-        setSyncStatus('synced');
-      }
-    });
-  };
+  }, [store.soundEnabled]);
 
   const dueCount = useMemo(() => getDueQueue(repertoire, store).length, [repertoire, store]);
   const boardTheme: BoardTheme = store.boardTheme ?? 'linen';
-
-  const updateStore = (updater: (prev: ProgressStore) => ProgressStore) => {
-    setStore((prev) => updater(prev));
-  };
 
   const openCourse = (
     targetOpeningId: string,
@@ -171,7 +66,6 @@ export function App() {
   const handleReportLoaded = (report: ScoutReport) => {
     updateStore((prev) => ({
       ...prev,
-      chesscomUsername: report.isDemo ? prev.chesscomUsername : report.username,
       observedOpponentMoves: {
         ...prev.observedOpponentMoves,
         ...report.observedOpponentMoves,
@@ -193,7 +87,7 @@ export function App() {
   const handleImportBackup = (raw: string) => {
     const res = importProgressJson(raw, store);
     if (!res.ok) return { ok: false, message: res.error };
-    setStore(res.store);
+    updateStore(() => res.store);
     return { ok: true, message: `Merged ${res.mergedCards} position cards cleanly.` };
   };
 
@@ -289,7 +183,7 @@ export function App() {
           className="rail-btn"
           title={store.soundEnabled ? 'Mute sound' : 'Unmute sound'}
           aria-label={store.soundEnabled ? 'Mute sound' : 'Unmute sound'}
-          onClick={() => updateStore((prev) => ({ ...prev, soundEnabled: !prev.soundEnabled }))}
+          onClick={() => updateSettings({ soundEnabled: !store.soundEnabled })}
         >
           {store.soundEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
         </button>
@@ -322,10 +216,10 @@ export function App() {
             globalDueSession={globalDueSession}
             soundEnabled={store.soundEnabled}
             onToggleSound={() =>
-              updateStore((prev) => ({ ...prev, soundEnabled: !prev.soundEnabled }))
+              updateSettings({ soundEnabled: !store.soundEnabled })
             }
             onChangeBoardTheme={(nextTheme) =>
-              updateStore((prev) => ({ ...prev, boardTheme: nextTheme }))
+              updateSettings({ boardTheme: nextTheme })
             }
             onChangeMode={(m) => {
               if (m !== 'drill') setGlobalDueSession(false);
@@ -358,16 +252,20 @@ export function App() {
       </main>
 
       <AccountModal
-        open={accountOpen}
-        onClose={() => setAccountOpen(false)}
+        open={accountOpen || welcome}
+        welcome={welcome}
+        onClose={() => {
+          setAccountOpen(false);
+          setWelcomed(true);
+        }}
         user={user}
-        profiles={profiles}
-        googleClientId={googleClientId}
-        tailscaleLogin={tailscaleLogin}
+        profiles={player.profiles}
+        googleClientId={player.googleClientId}
+        tailscaleLogin={player.tailscaleLogin}
         syncStatus={syncStatus}
-        currentStore={store}
-        onAuthChange={handleAuthChange}
-        onLoggedOut={handleLoggedOut}
+        guestProgress={player.guestProgress}
+        onAuthChange={player.handleAuthChange}
+        onLoggedOut={player.handleLoggedOut}
       />
     </div>
   );

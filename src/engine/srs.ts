@@ -3,14 +3,18 @@ import type {
   HeatLevel, PositionKey, ProgressStore, ReviewGrade, UCI,
 } from '../types';
 
-const KEY = 'offbook.progress.v1';
+// Each player's progress has its own slot in the browser, so two players can share one computer.
+// The plain key belongs to someone who hasn't given a name yet.
+const GUEST_KEY = 'offbook.progress.v1';
+const LAST_KEY = 'offbook.lastPlayer';
+const keyFor = (owner: string | null) => (owner ? `${GUEST_KEY}:${owner}` : GUEST_KEY);
 const DAY = 86_400_000;
 const dailyGoal = 5;
 
 export function createEmptyStore(): ProgressStore {
   return {
     version: 1, reviews: {}, daily: {}, blitzHighScore: 0, soundEnabled: true,
-    chesscomUsername: '', observedOpponentMoves: {},
+    chesscomUsername: '', observedOpponentMoves: {}, walkthroughs: {},
   };
 }
 
@@ -56,6 +60,9 @@ function validStore(data: unknown): data is ProgressStore {
     || !record(data.observedOpponentMoves)
     || !Object.entries(data.observedOpponentMoves).every(([key, moves]) =>
       nonempty(key) && record(moves) && Object.entries(moves).every(([m, n]) => uci(m) && count(n)))
+    || (data.walkthroughs !== undefined && (!record(data.walkthroughs)
+      || !Object.values(data.walkthroughs).every(w => record(w) && count(w.count) && count(w.last))))
+    || (data.settingsAt !== undefined && !count(data.settingsAt))
   ) return false;
   return true;
 }
@@ -65,17 +72,44 @@ function parseStore(raw: string): ProgressStore | null {
   return validStore(data) ? data : null;
 }
 
-export function loadProgress(): ProgressStore {
+export function lastPlayer(): string | null {
   try {
-    const raw = localStorage.getItem(KEY);
+    return localStorage.getItem(LAST_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function rememberPlayer(owner: string | null): void {
+  try {
+    if (owner) localStorage.setItem(LAST_KEY, owner);
+    else localStorage.removeItem(LAST_KEY);
+  } catch { /* Storage can be unavailable. */ }
+}
+
+/** Has anything worth keeping happened in this progress? */
+export function hasProgress(store: ProgressStore): boolean {
+  return Object.keys(store.reviews).length > 0 || Object.keys(store.daily).length > 0
+    || Object.keys(store.walkthroughs ?? {}).length > 0;
+}
+
+export function clearGuestProgress(): void {
+  try {
+    localStorage.removeItem(GUEST_KEY);
+  } catch { /* Storage can be unavailable. */ }
+}
+
+export function loadProgress(owner: string | null): ProgressStore {
+  try {
+    const raw = localStorage.getItem(keyFor(owner));
     if (raw) return parseStore(raw) ?? createEmptyStore();
   } catch { /* Storage can be unavailable or corrupt. */ }
   return createEmptyStore();
 }
 
-export function saveProgress(store: ProgressStore): void {
+export function saveProgress(owner: string | null, store: ProgressStore): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify(store));
+    localStorage.setItem(keyFor(owner), JSON.stringify(store));
   } catch { /* Keep the session usable when storage is blocked or full. */ }
 }
 
@@ -118,6 +152,7 @@ export function importProgressJson(raw: string, existing: ProgressStore):
   }
   return { ok: true, mergedCards, store: {
     ...existing, reviews, daily, observedOpponentMoves,
+    walkthroughs: { ...data.walkthroughs, ...existing.walkthroughs },
     chesscomUsername: existing.chesscomUsername || data.chesscomUsername,
     blitzHighScore: Math.max(existing.blitzHighScore, data.blitzHighScore),
   } };
@@ -248,6 +283,42 @@ export function getStreakInfo(store: ProgressStore, now = Date.now()) {
     }
   }
   return { currentStreak, todayReps, dailyGoal, freeMissUsedThisWeek };
+}
+
+/** A finished guided walkthrough. It isn't recall, so it never touches the review schedule. */
+export function recordWalkthrough(store: ProgressStore, variationId: string, now = Date.now()): ProgressStore {
+  const prev = store.walkthroughs?.[variationId];
+  return { ...store, walkthroughs: { ...store.walkthroughs, [variationId]: { count: (prev?.count ?? 0) + 1, last: now } } };
+}
+
+/** Guided moves count toward the day, and nothing else. */
+export function countGuidedMove(store: ProgressStore, now = Date.now()): ProgressStore {
+  const day = activity(store, now);
+  return { ...store, daily: { ...store.daily, [day.date]: { ...day, reps: day.reps + 1, correct: day.correct + 1 } } };
+}
+
+export interface NextStep {
+  kind: 'due' | 'walk' | 'solo' | 'spar';
+  openingId: string;
+  variationId: string;
+}
+
+/** The one thing to do next: due reviews, then finish a line you started, then the next new line. */
+export function getNextStep(repertoire: CompiledRepertoire, store: ProgressStore, now = Date.now()): NextStep {
+  const due = getDueQueue(repertoire, store, {}, now)[0];
+  if (due) return { kind: 'due', openingId: due.openingId, variationId: due.variationId };
+  const lines = [...repertoire.openings].sort((a, b) => Number(b.starter) - Number(a.starter))
+    .flatMap(opening => opening.variations.map(variation => ({ opening, variation })));
+  // "Played alone" means every one of your moves in the line has been recalled at least once.
+  const solo = (v: CompiledVariation) => v.studentCardIds.every(id => store.reviews[id]?.attempts);
+  const walked = (v: CompiledVariation) => Boolean(store.walkthroughs?.[v.id]);
+  const step = (kind: NextStep['kind'], hit: (typeof lines)[number]): NextStep =>
+    ({ kind, openingId: hit.opening.id, variationId: hit.variation.id });
+  const half = lines.filter(l => walked(l.variation) && !solo(l.variation))
+    .sort((a, b) => (store.walkthroughs?.[b.variation.id]?.last ?? 0) - (store.walkthroughs?.[a.variation.id]?.last ?? 0))[0];
+  if (half) return step('solo', half);
+  const fresh = lines.find(l => !walked(l.variation) && !solo(l.variation));
+  return fresh ? step('walk', fresh) : step('spar', lines[0]);
 }
 
 export function recordBlitzScore(store: ProgressStore, score: number, now = Date.now()): ProgressStore {

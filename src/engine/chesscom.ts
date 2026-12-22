@@ -174,7 +174,9 @@ export function analyzePgns(pgns: GameInput[], username: string, repertoire: Com
   const weakness = (a: OpeningScoutStat, b: OpeningScoutStat) =>
     b.losses / b.games - a.losses / a.games || b.losses - a.losses;
   const stats = [...groups.values()].map(openingStat).sort((a, b) => b.games - a.games || weakness(a, b));
-  const leak = stats.filter(stat => stat.losses).sort(weakness)[0];
+  // One or two games prove nothing. Look for an opening they play often and lose more than they win.
+  const enough = Math.max(3, Math.ceil(games.length * 0.08));
+  const leak = stats.filter(stat => stat.games >= enough && stat.losses > stat.wins).sort(weakness)[0];
   const deviation = leak?.topDeviation;
   return {
     username, fetchedAt: Date.now(), isDemo, games, totalGames: games.length, stats, observedOpponentMoves,

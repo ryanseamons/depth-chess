@@ -37,14 +37,16 @@ import type {
   StudioMode,
 } from '../types';
 import {
+  countGuidedMove,
   getCardHeatLevel,
   getDueQueue,
   getStreakInfo,
   getVariationHeat,
   recordBlitzScore,
+  recordWalkthrough,
   reviewCard,
 } from '../engine/srs';
-import { getBranchQuiz, pickSparOpponentMove } from '../engine/spar';
+import { getBranchQuiz, materialLead, pickSparOpponentMove } from '../engine/spar';
 import { playSound } from '../utils/sound';
 import { OPENING_GUIDES } from '../data/guides';
 import { ChessBoard, type WrongAttempt } from './ChessBoard';
@@ -748,18 +750,22 @@ export function PracticeStudio({
           const nextOff = currentOffBookPlies + 1;
           setSparOffBookPlies(nextOff);
           if (nextOff >= 6 || g.isGameOver()) {
+            const lead = materialLead(nextFen, opening.side);
+            const mated = g.isCheckmate();
             setSparComplete(true);
-            triggerCelebration();
+            if (!mated && lead >= 0) triggerCelebration();
             setSparStatus({
-              tone: 'good',
-              title: 'Opening survived — well played',
-              body: `You handled the opening and played ${nextOff} off-book moves cleanly.`,
+              tone: mated || lead < 0 ? 'warn' : 'good',
+              title: mated ? 'Checkmate. They got you.' : lead > 0 ? `You’re ahead by ${lead}` : lead < 0 ? `You’re behind by ${-lead}` : 'Even material',
+              body: mated
+                ? 'Play it again and look for the check that started it.'
+                : `That’s ${nextOff} moves past the opening. Counting pieces: pawn 1, knight or bishop 3, rook 5, queen 9.`,
             });
           } else {
             setSparStatus({
               tone: 'warn',
-              title: `They left book with ${mv.san}`,
-              body: reply.comment ?? 'What did that move forget to do? Develop, protect loose pieces, or punish the mistake.',
+              title: currentOffBookPlies === 0 ? `Your line is finished. They played ${mv.san}` : `Opponent played ${mv.san}`,
+              body: reply.comment ?? 'You’re on your own now. Check what that move attacks, then what it leaves loose.',
             });
           }
         } else {
@@ -898,6 +904,16 @@ export function PracticeStudio({
           });
         }
 
+        const lastOfMine = !variation.moves.slice(learnPly + 1).some((m) => m.isStudentMove);
+        if (learnStage === 'guided') {
+          // Guided moves count toward today; finishing the line marks it as walked through.
+          onUpdateStore((prev) => {
+            const next = countGuidedMove(prev);
+            if (getStreakInfo(prev).todayReps < 5 && getStreakInfo(next).todayReps >= 5) triggerCelebration();
+            return lastOfMine ? recordWalkthrough(next, variation.id) : next;
+          });
+        }
+
         setLearnHintOn(false);
         setLearnMoveMissed(false);
         const nextPly = learnPly + 1;
@@ -1013,6 +1029,8 @@ export function PracticeStudio({
         }
 
         onUpdateStore((prev) => {
+          // The miss was already recorded when it happened; fixing it isn't a second miss.
+          if (drillAttempts > 0) return prev;
           const beforeReps = getStreakInfo(prev).todayReps;
           const next = reviewCard(prev, {
             cardId: card.cardId,
@@ -1119,6 +1137,9 @@ export function PracticeStudio({
           setBlitzPtr(nextPtr);
           showBlitzItem(blitzQueue[nextPtr % blitzQueue.length]);
         }, 240);
+      } else if (blitzCurrent.move.acceptableAlternatives.some((a) => a.uci === uci)) {
+        playSound('move', 0.24);
+        setBlitzNote('Good move, but not the one in your book. Try again, no penalty.');
       } else {
         triggerWrongShake(from, to);
         setBlitzCombo(0);
@@ -1216,11 +1237,11 @@ export function PracticeStudio({
       setSparHintArrows([]);
       if (g.isGameOver()) {
         setSparComplete(true);
-        triggerCelebration();
+        if (g.isCheckmate()) triggerCelebration();
         setSparStatus({
           tone: 'good',
-          title: 'Game over!',
-          body: 'You played it all the way through.',
+          title: g.isCheckmate() ? 'Checkmate. You won!' : 'Draw',
+          body: g.isCheckmate() ? 'You took the opening all the way to mate.' : 'Neither side can win from here.',
         });
       } else {
         playSparOpponentTurn(nextFen, sparActiveVarIds, sparOffBookPlies, sparQuizDone);
@@ -1638,7 +1659,7 @@ export function PracticeStudio({
               className="btn-ghost"
               onClick={() => {
                 if (mode === 'guide') setGuidePly(0);
-                if (mode === 'learn') startLearnStage('guided', variation);
+                if (mode === 'learn') startLearnStage(learnStage === 'plan' ? learnLastStage : learnStage, variation);
                 if (mode === 'drill') startDrillSession();
                 if (mode === 'spar') startSpar();
                 if (mode === 'blitz') startBlitz();
@@ -1656,7 +1677,7 @@ export function PracticeStudio({
 
           <div className="board-controls-group">
             {/* 4 Refined Board Themes: Warm Linen & Sage (default), Walnut, Classic Green, Quiet Slate */}
-            <div className="theme-swatches" role="group" aria-label="Board theme">
+            <div className="theme-swatches desk-only" role="group" aria-label="Board theme">
               {(
                 [
                   ['linen', 'Warm Linen & Sage', 'linear-gradient(135deg, #efeae0 50%, #7d927d 50%)'],
@@ -1680,6 +1701,7 @@ export function PracticeStudio({
 
             <select
               aria-label="Switch opening"
+              className="desk-only"
               value={opening.id}
               onChange={(e) => onSelectOpening(e.target.value)}
               style={{
@@ -1855,7 +1877,7 @@ export function PracticeStudio({
 
                 {/* Progress bar (never spoils upcoming moves!) */}
                 {learnStage !== 'plan' && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <div className="learn-progress" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: 'var(--ink-2)' }}>
                       <span>{variation.name}</span>
                       <span className="tabular">

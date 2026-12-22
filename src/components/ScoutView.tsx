@@ -277,7 +277,7 @@ export function ScoutView({ repertoire, savedUsername, boardTheme, onReportLoade
                     </div>
 
                     <div className="tabular" style={{ fontSize: 13, color: 'var(--ink-2)' }}>
-                      Left book · move {avgMove}
+                      {stat.topDeviation ? `Left book · move ${avgMove}` : stat.openingId ? 'In book' : 'Not in your book'}
                     </div>
 
                     <div>
@@ -384,7 +384,9 @@ export function ScoutView({ repertoire, savedUsername, boardTheme, onReportLoade
                 <div className="coach-card" style={{ minHeight: 0 }}>
                   <p className="coach-copy" style={{ fontSize: 15 }}>
                     {selectedGame
-                      ? 'You stayed in book through the whole tracked opening in this game.'
+                      ? selectedGame.matchedOpeningId
+                        ? 'You both followed your book for the whole line in this game.'
+                        : 'This opening isn’t in your book yet, so there’s nothing to compare.'
                       : 'Click any row on the left to inspect where the game left book.'}
                   </p>
                 </div>

@@ -215,6 +215,8 @@ export interface ProgressStore {
   boardTheme?: BoardTheme;
   chesscomUsername: string;
   observedOpponentMoves: Record<PositionKey, Record<UCI, number>>; // From Chess.com games
+  walkthroughs?: Record<string, { count: number; last: number }>; // variationId -> guided run-throughs finished
+  settingsAt?: number; // when sound, board or username last changed, so the newest choice wins a merge
 }
 
 // --- Chess.com Scout ---

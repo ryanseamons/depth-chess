@@ -3,13 +3,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const DIST_DIR = path.join(ROOT, 'dist');
-const DATA_DIR = path.join(ROOT, 'data');
+const DATA_DIR = process.env.OFFBOOK_DATA_DIR || path.join(ROOT, 'data');
 const DB_PATH = path.join(DATA_DIR, 'offbook.db');
+
+// This file may be started through a symlink (a second family copy does that), so load the rest from its real folder.
+const CODE_DIR = path.dirname(fs.realpathSync(fileURLToPath(import.meta.url)));
+const load = (file) => import(pathToFileURL(path.join(CODE_DIR, file)).href);
+const { mergeStores } = await load('../shared/merge.mjs');
 
 // Load optional local .env file without external dependencies
 function loadEnvFile(filePath) {
@@ -37,7 +42,7 @@ const EXTRA_PORT = process.env.EXTRA_PORT ? parseInt(process.env.EXTRA_PORT, 10)
 const EXTRA_HOST = process.env.EXTRA_HOST || '0.0.0.0';
 const GOOGLE_CLIENT_ID = (process.env.GOOGLE_CLIENT_ID || '').trim();
 const SESSION_COOKIE = 'offbook_sid';
-const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const SESSION_TTL_MS = 400 * 24 * 60 * 60 * 1000; // the longest browsers allow, renewed on every visit
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const db = new DatabaseSync(DB_PATH);
@@ -79,6 +84,7 @@ const MIME = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.mp3': 'audio/mpeg',
+  '.wasm': 'application/wasm',
   '.json': 'application/json; charset=utf-8',
   '.ico': 'image/x-icon',
 };
@@ -196,6 +202,14 @@ function getSessionUser(req) {
   return getUserById(row.user_id) || null;
 }
 
+// Each visit pushes the sign-in forward, so a regular player is never signed out.
+function renewSession(req, res) {
+  const token = parseCookies(req)[SESSION_COOKIE];
+  if (!token) return;
+  db.prepare('UPDATE sessions SET expires_at = ? WHERE token_hash = ?').run(Date.now() + SESSION_TTL_MS, sha256(token));
+  setSessionCookie(res, req, token);
+}
+
 function setSessionCookie(res, req, token) {
   const attrs = [
     `${SESSION_COOKIE}=${encodeURIComponent(token)}`,
@@ -235,54 +249,11 @@ function getUserProgress(userId) {
   }
 }
 
-function mergeStores(existing, incoming) {
-  if (!existing) return incoming;
-  if (!incoming) return existing;
-  const reviews = { ...(existing.reviews || {}) };
-  for (const [cardId, rev] of Object.entries(incoming.reviews || {})) {
-    const prev = reviews[cardId];
-    if (!prev || (rev.lastReviewed ?? 0) >= (prev.lastReviewed ?? 0)) {
-      reviews[cardId] = rev;
-    }
-  }
-  const daily = { ...(existing.daily || {}) };
-  for (const [date, act] of Object.entries(incoming.daily || {})) {
-    const prev = daily[date];
-    if (!prev) {
-      daily[date] = act;
-    } else {
-      daily[date] = {
-        date,
-        reps: Math.max(prev.reps || 0, act.reps || 0),
-        correct: Math.max(prev.correct || 0, act.correct || 0),
-        blitzBest: Math.max(prev.blitzBest || 0, act.blitzBest || 0) || undefined,
-      };
-    }
-  }
-  const observedOpponentMoves = { ...(existing.observedOpponentMoves || {}) };
-  for (const [posKey, moves] of Object.entries(incoming.observedOpponentMoves || {})) {
-    const prevMap = { ...(observedOpponentMoves[posKey] || {}) };
-    for (const [uci, count] of Object.entries(moves || {})) {
-      prevMap[uci] = Math.max(prevMap[uci] || 0, count || 0);
-    }
-    observedOpponentMoves[posKey] = prevMap;
-  }
-  return {
-    version: 1,
-    reviews,
-    daily,
-    blitzHighScore: Math.max(existing.blitzHighScore || 0, incoming.blitzHighScore || 0),
-    soundEnabled: incoming.soundEnabled ?? existing.soundEnabled ?? true,
-    boardTheme: incoming.boardTheme ?? existing.boardTheme ?? 'green',
-    chesscomUsername: incoming.chesscomUsername || existing.chesscomUsername || '',
-    observedOpponentMoves,
-  };
-}
-
-function saveUserProgress(userId, incomingStore, mode = 'replace') {
+// Always merges. Saving never replaces what's already there.
+function saveUserProgress(userId, incomingStore) {
   const now = Date.now();
   const cur = getUserProgress(userId)?.store || null;
-  const finalStore = mode === 'merge' ? mergeStores(cur, incomingStore) : incomingStore;
+  const finalStore = mergeStores(cur, incomingStore);
   db.prepare(
     `INSERT INTO progress (user_id, data_json, updated_at) VALUES (?, ?, ?)
      ON CONFLICT(user_id) DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at`
@@ -324,15 +295,37 @@ function sendJson(res, status, data) {
   res.end(body);
 }
 
-function listProfiles() {
+// Tailscale and Google profiles belong to a signed-in person. Anyone else on the network
+// neither sees them nor gets to open them; name-only family profiles stay visible to all.
+function canSeeProfile(req, row) {
+  if (row.provider === 'profile' || row.pin_hash) return true;
+  if (getSessionUser(req)?.id === row.id) return true;
+  const ts = readTailscaleIdentity(req);
+  if (ts) return row.external_id === `ts:${ts.login.toLowerCase()}`;
+  return isLoopback(req) && !req.headers['x-forwarded-for'];
+}
+
+const pinFailures = new Map(); // profile id -> { n, until }
+function pinBlocked(id) {
+  const f = pinFailures.get(id);
+  return Boolean(f && f.n >= 5 && f.until > Date.now());
+}
+function notePin(id, ok) {
+  if (ok) return pinFailures.delete(id);
+  const f = pinFailures.get(id);
+  pinFailures.set(id, { n: f && f.until > Date.now() ? f.n + 1 : 1, until: Date.now() + 60_000 });
+}
+
+function listProfiles(req) {
   const rows = db
     .prepare(
-      `SELECT u.id, u.provider, u.name, u.email, u.avatar_url, u.pin_hash, p.updated_at AS last_sync, p.data_json
+      `SELECT u.id, u.provider, u.external_id, u.name, u.avatar_url, u.pin_hash, p.updated_at AS last_sync, p.data_json
        FROM users u
        LEFT JOIN progress p ON p.user_id = u.id
        ORDER BY COALESCE(p.updated_at, u.updated_at) DESC`
     )
-    .all();
+    .all()
+    .filter((r) => canSeeProfile(req, r));
 
   return rows.map((r) => {
     let learnedCards = 0;
@@ -346,7 +339,6 @@ function listProfiles() {
       id: r.id,
       provider: r.provider,
       name: r.name,
-      email: r.email || null,
       avatarUrl: r.avatar_url || null,
       hasPin: Boolean(r.pin_hash),
       learnedCards,
@@ -368,13 +360,14 @@ async function handleApi(req, res, urlObj) {
     const ts = readTailscaleIdentity(req);
     // Ensure Tailscale user is visible in profiles list if accessing via tailscale serve
     if (ts) ensureTailscaleUser(ts);
+    if (via === 'session') renewSession(req, res);
     const prog = user ? getUserProgress(user.id) : null;
     return sendJson(res, 200, {
       user: serializeUser(user),
       via,
       tailscaleIdentity: ts ? { login: ts.login, name: ts.name, avatarUrl: ts.avatar } : null,
       googleClientId: GOOGLE_CLIENT_ID || null,
-      profiles: listProfiles(),
+      profiles: listProfiles(req),
       progress: prog?.store || null,
       updatedAt: prog?.updatedAt || null,
     });
@@ -396,7 +389,7 @@ async function handleApi(req, res, urlObj) {
     ).run(id, 'profile', name, pin ? hashPin(pin) : null, now, now);
 
     if (body.initialProgress && typeof body.initialProgress === 'object') {
-      saveUserProgress(id, body.initialProgress, 'merge');
+      saveUserProgress(id, body.initialProgress);
     }
 
     const token = createSession(id);
@@ -405,7 +398,7 @@ async function handleApi(req, res, urlObj) {
     const prog = getUserProgress(id);
     return sendJson(res, 200, {
       user: serializeUser(user),
-      profiles: listProfiles(),
+      profiles: listProfiles(req),
       progress: prog?.store || null,
       updatedAt: prog?.updatedAt || null,
     });
@@ -417,16 +410,20 @@ async function handleApi(req, res, urlObj) {
     const profileId = String(body.profileId || '').trim();
     const pin = String(body.pin || '').trim();
     const user = getUserById(profileId);
-    if (!user) return sendJson(res, 404, { error: 'Profile not found.' });
-    if (user.pin_hash && !verifyPin(pin, user.pin_hash)) {
-      return sendJson(res, 401, { error: 'Incorrect PIN.' });
+    if (!user || !canSeeProfile(req, user)) return sendJson(res, 404, { error: 'Profile not found.' });
+    if (user.pin_hash) {
+      if (pinBlocked(user.id)) return sendJson(res, 429, { error: 'Too many tries. Wait a minute.' });
+      const ok = verifyPin(pin, user.pin_hash);
+      notePin(user.id, ok);
+      if (!ok) return sendJson(res, 401, { error: 'Incorrect PIN.' });
     }
+    if (body.claimProgress && typeof body.claimProgress === 'object') saveUserProgress(user.id, body.claimProgress);
     const token = createSession(user.id);
     setSessionCookie(res, req, token);
     const prog = getUserProgress(user.id);
     return sendJson(res, 200, {
       user: serializeUser(user),
-      profiles: listProfiles(),
+      profiles: listProfiles(req),
       progress: prog?.store || null,
       updatedAt: prog?.updatedAt || null,
     });
@@ -478,7 +475,7 @@ async function handleApi(req, res, urlObj) {
     }
 
     if (body.mergeProgress && typeof body.mergeProgress === 'object') {
-      saveUserProgress(user.id, body.mergeProgress, 'merge');
+      saveUserProgress(user.id, body.mergeProgress);
     }
 
     const token = createSession(user.id);
@@ -486,7 +483,7 @@ async function handleApi(req, res, urlObj) {
     const prog = getUserProgress(user.id);
     return sendJson(res, 200, {
       user: serializeUser(user),
-      profiles: listProfiles(),
+      profiles: listProfiles(req),
       progress: prog?.store || null,
       updatedAt: prog?.updatedAt || null,
     });
@@ -521,8 +518,9 @@ async function handleApi(req, res, urlObj) {
     if (!body.progress || body.progress.version !== 1 || typeof body.progress.reviews !== 'object') {
       return sendJson(res, 400, { error: 'Invalid progress payload.' });
     }
-    const mode = body.merge ? 'merge' : 'replace';
-    const saved = saveUserProgress(user.id, body.progress, mode);
+    // The page may still hold the last player's work after someone switched players in another tab.
+    if (body.userId && body.userId !== user.id) return sendJson(res, 409, { error: 'Player changed.' });
+    const saved = saveUserProgress(user.id, body.progress);
     return sendJson(res, 200, { ok: true, progress: saved.store, updatedAt: saved.updatedAt });
   }
 

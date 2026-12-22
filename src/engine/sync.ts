@@ -13,7 +13,6 @@ export interface ProfileSummary {
   id: string;
   provider: 'tailscale' | 'google' | 'profile';
   name: string;
-  email: string | null;
   avatarUrl: string | null;
   hasPin: boolean;
   learnedCards: number;
@@ -37,7 +36,7 @@ export interface AuthActionResponse {
   updatedAt: number | null;
 }
 
-async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
+export async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
@@ -69,10 +68,10 @@ export async function createProfile(
   });
 }
 
-export async function selectProfile(profileId: string, pin?: string): Promise<AuthActionResponse> {
+export async function selectProfile(profileId: string, pin?: string, claimProgress?: ProgressStore): Promise<AuthActionResponse> {
   return jsonFetch<AuthActionResponse>('/api/auth/profile/select', {
     method: 'POST',
-    body: JSON.stringify({ profileId, pin: pin || undefined }),
+    body: JSON.stringify({ profileId, pin: pin || undefined, claimProgress }),
   });
 }
 
@@ -92,14 +91,14 @@ export async function logoutSession(): Promise<void> {
 
 export async function pushProgressToServer(
   progress: ProgressStore,
-  merge = false
+  userId: string
 ): Promise<{ progress: ProgressStore; updatedAt: number } | null> {
   try {
     return await jsonFetch<{ ok: boolean; progress: ProgressStore; updatedAt: number }>(
       '/api/progress',
       {
         method: 'PUT',
-        body: JSON.stringify({ progress, merge }),
+        body: JSON.stringify({ progress, userId, merge: true }),
       }
     );
   } catch {

@@ -22,6 +22,16 @@ function sample<T>(items: T[], weights: number[]): T {
 
 const value = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 
+/** Material count from one side's point of view. */
+export function materialLead(fen: string, side: 'w' | 'b'): number {
+  let lead = 0;
+  for (const c of fen.split(' ')[0]) {
+    const worth = value[c.toLowerCase() as keyof typeof value];
+    if (worth) lead += (c === c.toUpperCase()) === (side === 'w') ? worth : -worth;
+  }
+  return lead;
+}
+
 function casualMove(fen: string): SparMove | null {
   const board = new Chess(fen);
   if (board.isGameOver()) return null;
