@@ -46,7 +46,7 @@ import {
   recordWalkthrough,
   reviewCard,
 } from '../engine/srs';
-import { getBranchQuiz, materialLead, pickSparOpponentMove } from '../engine/spar';
+import { getBranchQuiz, judgeMove, materialLead, sparReply } from '../engine/spar';
 import { playSound } from '../utils/sound';
 import { OPENING_GUIDES } from '../data/guides';
 import { ChessBoard, type WrongAttempt } from './ChessBoard';
@@ -55,6 +55,7 @@ import { GuideView } from './GuideView';
 import { HEAT_LABELS, HeatPill } from './HeatBadge';
 import { OutlineView } from './OutlineView';
 
+const SPAR_LENGTH = 8; // replies past the book before the round is judged
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const BLITZ_UNLOCK_COUNT = 8;
 
@@ -706,69 +707,38 @@ export function PracticeStudio({
   } | null>(null);
   const [sparComplete, setSparComplete] = useState(false);
 
+  const sparRun = useRef(0); // a reply from an earlier round is ignored
+  const sparJudged = useRef<Promise<{ from: number; to: number; best: string } | null>>(Promise.resolve(null));
+
   const playSparOpponentTurn = useCallback(
-    (currentFen: string, activeVars: string[], currentOffBookPlies: number, quizAlreadyDone: boolean) => {
-      const posKey = normalizeFenLocal(currentFen);
-      const reply = pickSparOpponentMove({
-        opening,
-        fen: currentFen,
-        positionKey: posKey,
-        store,
-        allowedVariationIds: activeVars.length > 0 ? activeVars : undefined,
-      });
-
-      if (!reply) {
-        setSparComplete(true);
-        setSparStatus({
-          tone: 'good',
-          title: 'Spar complete',
-          body: 'Game reached a stopping point. Review your opening choices or play another round.',
+    (currentFen: string, activeVars: string[], offBookPlies: number, quizAlreadyDone: boolean, yourMove?: { before: string; san: string }) => {
+      const run = sparRun.current;
+      if (yourMove) sparJudged.current = judgeMove(yourMove.before, currentFen);
+      const judged = yourMove ? sparJudged.current : Promise.resolve(null);
+      const board = new Chess(currentFen);
+      schedule(async () => {
+        const reply = await sparReply({
+          opening, fen: currentFen, positionKey: normalizeFenLocal(currentFen), store,
+          allowedVariationIds: activeVars.length > 0 ? activeVars : undefined,
+          offBook: Boolean(yourMove) || offBookPlies > 0, ply: (board.moveNumber() - 1) * 2 + (board.turn() === 'b' ? 1 : 0),
         });
-        return;
-      }
-
-      schedule(() => {
-        const g = new Chess(currentFen);
-        const mv = g.move({
-          from: reply.uci.slice(0, 2),
-          to: reply.uci.slice(2, 4),
-          promotion: reply.uci.length === 5 ? reply.uci[4] : undefined,
-        });
-        if (!mv) return;
+        const verdict = await judged;
+        if (sparRun.current !== run) return;
+        if (!reply) {
+          setSparComplete(true);
+          setSparStatus({ tone: 'good', title: 'Game over', body: 'Play another round to see a different reply.' });
+          return;
+        }
+        const mv = board.move({ from: reply.uci.slice(0, 2), to: reply.uci.slice(2, 4), promotion: reply.uci[4] });
         playSound(mv.captured ? 'capture' : 'move');
-        const nextFen = g.fen();
-        setSparFen(nextFen);
+        setSparFen(board.fen());
         setSparLastMove({ from: mv.from, to: mv.to });
         setSparMoves((prev) => [...prev, mv.san]);
         setSparHintArrows([]);
-
         const nextVars = reply.variationIds.length > 0 ? reply.variationIds : activeVars;
         setSparActiveVarIds(nextVars);
 
-        if (!reply.fromBook) {
-          setSparInBook(false);
-          const nextOff = currentOffBookPlies + 1;
-          setSparOffBookPlies(nextOff);
-          if (nextOff >= 6 || g.isGameOver()) {
-            const lead = materialLead(nextFen, opening.side);
-            const mated = g.isCheckmate();
-            setSparComplete(true);
-            if (!mated && lead >= 0) triggerCelebration();
-            setSparStatus({
-              tone: mated || lead < 0 ? 'warn' : 'good',
-              title: mated ? 'Checkmate. They got you.' : lead > 0 ? `You’re ahead by ${lead}` : lead < 0 ? `You’re behind by ${-lead}` : 'Even material',
-              body: mated
-                ? 'Play it again and look for the check that started it.'
-                : `That’s ${nextOff} moves past the opening. Counting pieces: pawn 1, knight or bishop 3, rook 5, queen 9.`,
-            });
-          } else {
-            setSparStatus({
-              tone: 'warn',
-              title: currentOffBookPlies === 0 ? `Your line is finished. They played ${mv.san}` : `Opponent played ${mv.san}`,
-              body: reply.comment ?? 'You’re on your own now. Check what that move attacks, then what it leaves loose.',
-            });
-          }
-        } else {
+        if (reply.fromBook) {
           if (!quizAlreadyDone && nextVars.length === 1 && opening.variations.length >= 2) {
             const quiz = getBranchQuiz(opening, nextVars[0]);
             if (quiz) {
@@ -779,18 +749,55 @@ export function PracticeStudio({
           setSparStatus({
             tone: 'neutral',
             title: `Opponent played ${mv.san}`,
-            body: reply.isTrap
-              ? 'Watch closely — that looks like a common 700-Elo trap!'
-              : 'Read the position and play your book move.',
+            body: reply.isTrap ? 'Careful. That can be the start of a trap.' : 'Read the position and play your book move.',
           });
+          return;
         }
+
+        setSparInBook(false);
+        const played = offBookPlies + 1;
+        setSparOffBookPlies(played);
+        const slip = verdict && verdict.from - verdict.to >= 10 && yourMove
+          ? `${yourMove.san} took your winning chance from ${verdict.from}% to ${verdict.to}%. ${verdict.best} was better. ` : '';
+        if (board.isGameOver() || played === SPAR_LENGTH) {
+          const mated = board.isCheckmate();
+          setSparComplete(true);
+          const now = mated ? null : await judgeMove(board.fen(), board.fen());
+          if (sparRun.current !== run) return;
+          const chance = now?.from ?? null;
+          const lead = materialLead(board.fen(), opening.side);
+          if (!mated && (chance ?? 50 + lead) >= 50) triggerCelebration();
+          setSparStatus({
+            tone: mated || (chance ?? 50 + lead) < 45 ? 'warn' : 'good',
+            title: mated ? 'Checkmate. They got you.' : board.isGameOver() ? 'It’s a draw'
+              : chance === null ? (lead > 0 ? `You’re ahead by ${lead}` : lead < 0 ? `You’re behind by ${-lead}` : 'Even material')
+              : chance >= 65 ? 'You came out ahead' : chance >= 45 ? 'You held your own' : 'They came out ahead',
+            body: mated ? `${slip}Play it again and look for the check that started it.`
+              : board.isGameOver() ? slip || 'Neither side can win from here.'
+              : `${slip}${chance === null ? 'Counting pieces: pawn 1, knight or bishop 3, rook 5, queen 9.' : `Stockfish gives you a ${chance}% winning chance here${lead ? `, and you’re ${lead > 0 ? 'up' : 'down'} ${Math.abs(lead)} in pieces` : ''}.`}`,
+          });
+          return;
+        }
+        setSparStatus({
+          tone: slip || reply.surprise ? 'warn' : 'neutral',
+          title: reply.surprise ? `${mv.san} isn’t in your book` : played === 1 ? `Your line is finished. They played ${mv.san}` : `Opponent played ${mv.san}`,
+          body: `${slip}${reply.surprise ? 'Real opponents do this. What does it attack, and what did it leave loose?' : slip ? '' : played === 1 ? 'You’re on your own now. Finish developing and watch for loose pieces.' : 'What does it attack, and what did it leave loose?'}`.trim(),
+        });
       }, 380);
     },
     [opening, store, schedule, triggerCelebration]
   );
 
+  /** Past the end of the round, against the same opponent. */
+  const keepSparring = () => {
+    setSparComplete(false);
+    setSparOffBookPlies(SPAR_LENGTH + 1);
+    setSparStatus({ tone: 'neutral', title: 'Playing on', body: 'Your move. See if you can finish it.' });
+  };
+
   const startSpar = useCallback(() => {
     clearTimers();
+    sparRun.current++;
     setSparFen(START_FEN);
     setSparLastMove(null);
     setSparMoves([]);
@@ -817,9 +824,10 @@ export function PracticeStudio({
   }, [clearTimers, opening, playSparOpponentTurn]);
 
   useEffect(() => {
-    if (mode === 'spar') {
-      startSpar();
-    }
+    if (mode === 'spar') startSpar();
+    return () => {
+      sparRun.current++;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, opening.id]);
 
@@ -1244,7 +1252,7 @@ export function PracticeStudio({
           body: g.isCheckmate() ? 'You took the opening all the way to mate.' : 'Neither side can win from here.',
         });
       } else {
-        playSparOpponentTurn(nextFen, sparActiveVarIds, sparOffBookPlies, sparQuizDone);
+        playSparOpponentTurn(nextFen, sparActiveVarIds, sparOffBookPlies, sparQuizDone, { before: sparFen, san: played.san });
       }
     }
   };
@@ -2492,6 +2500,11 @@ export function PracticeStudio({
                 New Spar
               </button>
               <div style={{ flex: 1 }} />
+              {sparComplete && !new Chess(sparFen).isGameOver() && (
+                <button type="button" className={sparFirstMiss ? 'btn-secondary' : 'btn-primary'} onClick={keepSparring}>
+                  Keep playing
+                </button>
+              )}
               {sparComplete && sparFirstMiss && (
                 <button
                   type="button"

@@ -48,6 +48,12 @@ export function mergeStores(a, b) {
       : w;
   }
 
+  const bots = { ...obj(a.bots) };
+  for (const [id, n] of Object.entries(obj(b.bots))) {
+    const prev = obj(bots[id]);
+    bots[id] = { games: Math.max(prev.games || 0, n.games || 0), wins: Math.max(prev.wins || 0, n.wins || 0) };
+  }
+
   // Settings move together: the side that changed them last wins.
   const settings = (b.settingsAt ?? 0) >= (a.settingsAt ?? 0) ? b : a;
   const fallback = settings === b ? a : b;
@@ -56,6 +62,7 @@ export function mergeStores(a, b) {
     reviews,
     daily,
     walkthroughs,
+    ...(Object.keys(bots).length ? { bots } : {}),
     blitzHighScore: Math.max(a.blitzHighScore || 0, b.blitzHighScore || 0),
     soundEnabled: settings.soundEnabled ?? fallback.soundEnabled ?? true,
     ...(settings.boardTheme ?? fallback.boardTheme ? { boardTheme: settings.boardTheme ?? fallback.boardTheme } : {}),

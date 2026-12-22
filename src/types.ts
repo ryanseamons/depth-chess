@@ -216,6 +216,7 @@ export interface ProgressStore {
   chesscomUsername: string;
   observedOpponentMoves: Record<PositionKey, Record<UCI, number>>; // From Chess.com games
   walkthroughs?: Record<string, { count: number; last: number }>; // variationId -> guided run-throughs finished
+  bots?: Record<string, { games: number; wins: number }>; // games against each bot, and wins without help
   settingsAt?: number; // when sound, board or username last changed, so the newest choice wins a merge
 }
 
@@ -266,7 +267,6 @@ export interface OpeningScoutStat {
 export interface ScoutReport {
   username: string;
   fetchedAt: number;
-  isDemo: boolean;
   totalGames: number;
   stats: OpeningScoutStat[];
   biggestLeak: {
@@ -280,7 +280,7 @@ export interface ScoutReport {
   observedOpponentMoves: Record<PositionKey, Record<UCI, number>>;
 }
 
-export type AppView = 'dashboard' | 'studio' | 'scout';
+export type AppView = 'dashboard' | 'studio' | 'play' | 'games';
 export type StudioMode = 'guide' | 'outline' | 'learn' | 'drill' | 'blitz' | 'spar';
 
 export interface VideoLesson {

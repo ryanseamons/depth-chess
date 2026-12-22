@@ -1,68 +1,10 @@
 import { Chess } from 'chess.js';
 import type {
-  Color, CompiledRepertoire, OpeningScoutStat, ScoutGameSummary, ScoutReport,
+  CompiledRepertoire, OpeningScoutStat, ScoutGameSummary, ScoutReport,
 } from '../types';
 
 type GameInput = Pick<ScoutGameSummary, 'pgn' | 'side'> & Partial<Pick<ScoutGameSummary,
-  'url' | 'endTime' | 'opponent' | 'opponentRating' | 'playerRating' | 'result' | 'timeClass'>>;
-
-interface ArchivePlayer {
-  username: string;
-  rating: number;
-  result: string;
-}
-
-interface ArchiveGame {
-  white: ArchivePlayer;
-  black: ArchivePlayer;
-  url: string;
-  end_time: number;
-  time_class: string;
-  rules: string;
-  pgn?: string;
-}
-
-async function fetchJson<T>(url: string): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(url);
-  } catch {
-    throw new Error('Couldn’t reach Chess.com. Check your connection and try again.');
-  }
-  if (response.status === 404) throw new Error('Chess.com couldn’t find that player. Check the username.');
-  if (response.status === 429) throw new Error('Chess.com is limiting requests. Try again in a minute.');
-  if (!response.ok) throw new Error('Chess.com couldn’t load your games. Try again later.');
-  try {
-    return await response.json();
-  } catch {
-    throw new Error('Chess.com sent an incomplete reply. Try again later.');
-  }
-}
-
-export async function fetchChessComReport(username: string, repertoire: CompiledRepertoire): Promise<ScoutReport> {
-  const name = username.trim().toLowerCase();
-  if (!name) throw new Error('Enter your Chess.com username.');
-  const url = `https://api.chess.com/pub/player/${encodeURIComponent(name)}/games/archives`;
-  const { archives } = await fetchJson<{ archives: string[] }>(url);
-  const inputs: GameInput[] = [];
-  for (const archive of archives.sort().reverse().slice(0, 2)) {
-    const { games } = await fetchJson<{ games: ArchiveGame[] }>(archive);
-    for (const game of games.sort((a, b) => b.end_time - a.end_time)) {
-      if (game.rules !== 'chess' || !game.pgn?.trim() || !game.end_time) continue;
-      const white = game.white.username.toLowerCase() === name;
-      const [player, opponent] = white ? [game.white, game.black] : [game.black, game.white];
-      inputs.push({
-        pgn: game.pgn, url: game.url, endTime: game.end_time * 1000, side: white ? 'w' : 'b',
-        opponent: opponent.username, opponentRating: opponent.rating, playerRating: player.rating,
-        result: player.result === 'win' ? 'win' : opponent.result === 'win' ? 'loss' : 'draw',
-        timeClass: game.time_class,
-      });
-      if (inputs.length === 50) break;
-    }
-    if (inputs.length === 50) break;
-  }
-  return analyzePgns(inputs, name, repertoire);
-}
+  'url' | 'endTime' | 'opponent' | 'opponentRating' | 'playerRating' | 'result' | 'timeClass'>> & { name?: string };
 
 function summarize(input: GameInput, repertoire: CompiledRepertoire,
   observed: ScoutReport['observedOpponentMoves']): ScoutGameSummary | null {
@@ -81,7 +23,7 @@ function summarize(input: GameInput, repertoire: CompiledRepertoire,
   const won = side === 'w' ? '1-0' : '0-1';
   const result = headers.Result === won ? 'win' : headers.Result === '1-0' || headers.Result === '0-1' ? 'loss' : 'draw';
   const eco = headers.ECO ?? '';
-  const name = headers.Opening || headers.ECOUrl?.split('/').pop()?.replaceAll('-', ' ') || eco || 'Other openings';
+  const name = input.name || headers.Opening || headers.ECOUrl?.split('/').pop()?.replaceAll('-', ' ') || eco || 'Other openings';
   let matchedOpeningId: string | null = null;
   let matchedVariationId: string | null = null;
   let lastBookPly = 0;
@@ -157,8 +99,7 @@ function openingStat(group: ScoutGameSummary[]): OpeningScoutStat {
   };
 }
 
-export function analyzePgns(pgns: GameInput[], username: string, repertoire: CompiledRepertoire,
-  isDemo = false): ScoutReport {
+export function analyzePgns(pgns: GameInput[], username: string, repertoire: CompiledRepertoire): ScoutReport {
   const observedOpponentMoves: ScoutReport['observedOpponentMoves'] = {};
   const games: ScoutGameSummary[] = [];
   const groups = new Map<string, ScoutGameSummary[]>();
@@ -179,7 +120,7 @@ export function analyzePgns(pgns: GameInput[], username: string, repertoire: Com
   const leak = stats.filter(stat => stat.games >= enough && stat.losses > stat.wins).sort(weakness)[0];
   const deviation = leak?.topDeviation;
   return {
-    username, fetchedAt: Date.now(), isDemo, games, totalGames: games.length, stats, observedOpponentMoves,
+    username, fetchedAt: Date.now(), games, totalGames: games.length, stats, observedOpponentMoves,
     biggestLeak: leak ? {
       openingId: leak.openingId, variationId: leak.sampleGame.matchedVariationId,
       headline: `${leak.name} · Lost ${leak.losses} of ${leak.games}`,
@@ -189,61 +130,4 @@ export function analyzePgns(pgns: GameInput[], username: string, repertoire: Com
       sampleGame: leak.sampleGame,
     } : null,
   };
-}
-
-export function buildDemoScoutReport(repertoire: CompiledRepertoire): ScoutReport {
-  const games: GameInput[] = [];
-  const now = Date.now();
-  const opponents = [
-    'QueenBee', 'CastleKing', 'ChessKid42', 'KnightOwl', 'FourMoves', 'RedRook',
-    'PawnPilot', 'BishopBen', 'LuckyKnight', 'CoachCat', 'SkyBlue', 'FastPawns',
-    'QuietMove', 'FileOpener', 'ForkFinder', 'ChessFox', 'MiniMaster', 'CheckAgain',
-  ];
-  function add(name: string, eco: string, side: Color, lines: [ScoutGameSummary['result'], string][]) {
-    for (const [result, line] of lines) {
-      const i = games.length;
-      const board = new Chess();
-      for (const san of line.split(' ')) board.move(san, { strict: true });
-      const score = result === 'draw' ? '1/2-1/2' : (result === 'win') === (side === 'w') ? '1-0' : '0-1';
-      board.setHeader('Result', score);
-      board.setHeader('Opening', name);
-      board.setHeader('ECO', eco);
-      board.setHeader('White', side === 'w' ? 'Sample750' : opponents[i]);
-      board.setHeader('Black', side === 'b' ? 'Sample750' : opponents[i]);
-      games.push({
-        pgn: board.pgn(), side, result, opponent: opponents[i], opponentRating: 680 + i * 37 % 155,
-        playerRating: 750 + i * 17 % 41 - 20, timeClass: i % 3 ? 'rapid' : 'blitz',
-        endTime: now - (i + 1) * 19_800_000,
-      });
-    }
-  }
-  add('Early Queen Attack', 'C20', 'b', [
-    ['loss', 'e4 e5 Qh5 Nc6 Bc4 Nf6 Qxf7#'],
-    ['loss', 'e4 e5 Qh5 Nc6 Bc4 Bc5 Qxf7#'],
-    ['loss', 'e4 e5 Qh5 g6 Qxe5+ Qe7 Qxh8'],
-    ['loss', 'e4 e5 Bc4 Nc6 Qf3 d6 Qxf7#'],
-    ['loss', 'e4 e5 Bc4 Nc6 Qf3 Bc5 Qxf7#'],
-  ]);
-  add('Italian Game', 'C57', 'w', [
-    ['win', 'e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Nxd5 Nxf7 Kxf7 Qf3+ Ke6 Nc3 Ne7'],
-    ['loss', 'e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Na5 Bb5+ c6 dxc6 bxc6 Ba4 h6 Nf3 e4'],
-    ['win', 'e4 e5 Nf3 Nc6 Bc4 Bc5 O-O d6 Nc3 Nf6 d3 O-O Bg5 h6 Bxf6 Qxf6 Nd5'],
-    ['loss', 'e4 e5 Nf3 Nc6 Bc4 Nf6 Nc3 Nxe4 Nxe4 d5 Bd3 dxe4 Bxe4 Bd6'],
-  ]);
-  add('London System', 'D02', 'w', [
-    ['win', 'd4 d5 Bf4 Nf6 e3 e6 Nf3 Bd6 Bxd6 Qxd6 Bd3 O-O O-O c5 c3'],
-    ['draw', 'd4 d5 Bf4 c5 e3 Nc6 c3 Nf6 Nd2 e6 Ngf3 Bd6 Bxd6 Qxd6'],
-    ['loss', 'd4 d5 Bf4 Nf6 Nc3 e6 Nb5 Na6 e3 c6 Nc3 Bd6'],
-    ['win', 'd4 Nf6 Bf4 g6 e3 Bg7 Nf3 O-O Bd3 d6 O-O Nc6 c3'],
-  ]);
-  add('Sicilian Bowdler', 'B20', 'b', [
-    ['loss', 'e4 c5 Bc4 Nc6 Qh5 g6 Qxc5 d6 Qe3 Bg7 Nf3'],
-    ['win', 'e4 c5 Bc4 e6 Nf3 d5 exd5 exd5 Bb5+ Nc6 O-O Bd6'],
-    ['win', 'e4 c5 Bc4 e6 Nc3 a6 a4 Nc6 Nf3 Nf6 d3 d5'],
-  ]);
-  add('Queen’s Gambit Declined', 'D30', 'b', [
-    ['win', 'd4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O Nf3 Nbd7 Bd3 dxc4'],
-    ['loss', 'd4 d5 c4 e6 Nc3 Bb4 Qa4+ Nc6 Nf3 Nf6 Bg5 O-O'],
-  ]);
-  return analyzePgns(games, 'Sample750', repertoire, true);
 }

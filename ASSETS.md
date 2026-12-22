@@ -15,3 +15,7 @@ Licence: CC BY-SA 3.0 / GPL-3.0+.
 
 ## Fonts
 - Bricolage Grotesque & Figtree via Google Fonts (SIL Open Font License 1.1).
+
+## Chess engine (`public/engine/`)
+Stockfish.js 17.1, lite single-threaded build, from the npm package `stockfish@17.1.0` (https://github.com/nmrugg/stockfish.js).
+Licence: GPL-3.0, in `public/engine/COPYING.txt`. It runs as a separate worker and is unmodified.

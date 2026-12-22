@@ -17,7 +17,8 @@ interface DashboardProps {
   ) => void;
   onStartDueReps: () => void;
   onStartBlitz: () => void;
-  onOpenScout: () => void;
+  onOpenGames: () => void;
+  onOpenPlay: () => void;
   onExportBackup: () => void;
   onImportBackup: (raw: string) => { ok: boolean; message: string };
 }
@@ -29,7 +30,8 @@ export function Dashboard({
   onOpenCourse,
   onStartDueReps,
   onStartBlitz,
-  onOpenScout,
+  onOpenGames,
+  onOpenPlay,
   onExportBackup,
   onImportBackup,
 }: DashboardProps) {
@@ -235,8 +237,11 @@ export function Dashboard({
                 : ''
               : `· ${learnedCardsCount}/8 learned`}
           </button>
-          <button type="button" className="btn-secondary" onClick={onOpenScout}>
-            Scout Chess.com games
+          <button type="button" className="btn-secondary" onClick={onOpenPlay}>
+            Play a bot
+          </button>
+          <button type="button" className="btn-secondary" onClick={onOpenGames}>
+            Your games
           </button>
           <button type="button" className="btn-ghost" onClick={() => setBackupOpen(true)}>
             Backup

@@ -1,6 +1,9 @@
 import { Chess } from 'chess.js';
 import type { CompiledOpening, PositionKey, ProgressStore, UCI } from '../types';
 import { getCardHeatScore } from './srs';
+import { type Bot, botById, instinctMove, thinkOfMove } from './bots';
+import { browserEngine } from './stockfish';
+import { winChance } from './uci';
 
 interface SparMove {
   uci: UCI;
@@ -9,6 +12,8 @@ interface SparMove {
   variationIds: string[];
   isTrap?: boolean;
   comment?: string;
+  /** The book had a reply here and they played something else. */
+  surprise?: boolean;
 }
 
 function sample<T>(items: T[], weights: number[]): T {
@@ -32,26 +37,11 @@ export function materialLead(fen: string, side: 'w' | 'b'): number {
   return lead;
 }
 
+/** When the engine can't load, a natural-looking move keeps Spar going. */
 function casualMove(fen: string): SparMove | null {
   const board = new Chess(fen);
   if (board.isGameOver()) return null;
-  const moves = board.moves({ verbose: true });
-  const weights = moves.map(move => {
-    if (move.san.endsWith('#')) return 1000;
-    const enemy = move.color === 'w' ? 'b' : 'w';
-    const unsafe = board.isAttacked(move.to, enemy);
-    const gain = move.captured ? value[move.captured] : 0;
-    const risk = unsafe ? value[move.piece] : 0;
-    let score = 0.25 + Math.random() * 0.35;
-    if (move.promotion === 'q') score += 15;
-    if (move.san.endsWith('+')) score += 3;
-    if (move.san.startsWith('O-O')) score += 5;
-    if (/[nb]/.test(move.piece) && /[18]/.test(move.from)) score += 2;
-    if (/^[c-f][3-6]$/.test(move.to)) score += 1;
-    if (gain) score += 2 + 4 * Math.max(0, gain - risk);
-    return gain < risk ? score * 0.18 : score;
-  });
-  const move = sample(moves, weights);
+  const move = instinctMove(board);
   return { uci: move.lan, san: move.san, fromBook: false, variationIds: [] };
 }
 
@@ -99,4 +89,43 @@ export function getBranchQuiz(opening: CompiledOpening, currentVariationId: stri
     choices: lines.map(({ id, name, spotCue }) => ({ variationId: id, name, spotCue })),
     correctVariationId: currentVariationId,
   };
+}
+
+const OPPONENT: Bot = { ...botById.gus, greed: 1.4 };
+const SURPRISE = 0.2;
+
+/** What a real opponent would do: usually your book's reply, sometimes a move the book doesn't have. */
+export async function sparReply(input: Parameters<typeof pickSparOpponentMove>[0] & { offBook: boolean; ply: number }): Promise<SparMove | null> {
+  const board = new Chess(input.fen);
+  if (board.isGameOver()) return null;
+  const booked = input.offBook ? null : pickSparOpponentMove(input);
+  // The first couple of moves stay in book, so there's always an opening to play.
+  if (booked?.fromBook && (input.ply < 3 || Math.random() > SURPRISE)) return booked;
+  try {
+    const uci = await thinkOfMove(OPPONENT, board, await browserEngine());
+    if (booked?.fromBook && booked.uci === uci) return booked;
+    const edge = input.offBook ? undefined : input.opening.positions[input.positionKey]?.find((e) => !e.isStudentMove && e.uci === uci);
+    if (edge) return { uci, san: edge.san, fromBook: true, variationIds: edge.variationIds, comment: edge.why };
+    const move = board.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+    return { uci, san: move.san, fromBook: false, variationIds: [], surprise: Boolean(booked?.fromBook) };
+  } catch {
+    return booked ?? casualMove(input.fen);
+  }
+}
+
+/** How one of your moves went: your winning chance before and after, and what the engine would have played. */
+export async function judgeMove(before: string, after: string): Promise<{ from: number; to: number; best: string } | null> {
+  try {
+    const search = await browserEngine();
+    const [best] = await search(before, { depth: 12 });
+    const [reply] = await search(after, { depth: 12 });
+    if (!best) return null;
+    const board = new Chess(before);
+    const move = board.move({ from: best.uci.slice(0, 2), to: best.uci.slice(2, 4), promotion: best.uci[4] });
+    const over = new Chess(after);
+    const to = over.isCheckmate() ? 100 : over.isDraw() ? 50 : 100 - winChance(reply);
+    return { from: Math.round(winChance(best)), to: Math.round(to), best: move.san };
+  } catch {
+    return null;
+  }
 }

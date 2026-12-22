@@ -153,6 +153,7 @@ export function importProgressJson(raw: string, existing: ProgressStore):
   return { ok: true, mergedCards, store: {
     ...existing, reviews, daily, observedOpponentMoves,
     walkthroughs: { ...data.walkthroughs, ...existing.walkthroughs },
+    bots: { ...data.bots, ...existing.bots },
     chesscomUsername: existing.chesscomUsername || data.chesscomUsername,
     blitzHighScore: Math.max(existing.blitzHighScore, data.blitzHighScore),
   } };

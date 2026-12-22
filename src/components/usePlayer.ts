@@ -4,6 +4,7 @@ import { mergeStores } from '../../shared/merge.mjs';
 import {
   clearGuestProgress, createEmptyStore, hasProgress, lastPlayer, loadProgress, rememberPlayer, saveProgress,
 } from '../engine/srs';
+import { claimGuestGames, sendGames } from '../engine/games';
 import {
   type AuthActionResponse, type AuthUser, type ProfileSummary, fetchAuthMe, pushProgressToServer,
 } from '../engine/sync';
@@ -39,6 +40,8 @@ export function usePlayer() {
     if (hasProgress(guest)) store = mergeStores(guest, store);
     saveProgress(next.id, store);
     clearGuestProgress();
+    claimGuestGames(next.id);
+    void sendGames(next.id);
     rememberPlayer(next.id);
     syncedJson.current = JSON.stringify(server);
     setUser(next);
@@ -106,8 +109,10 @@ export function usePlayer() {
   useEffect(() => {
     const wake = () => {
       if (document.visibilityState !== 'visible') return;
-      if (user) void push();
-      else void refresh();
+      if (user) {
+        void push();
+        void sendGames(user.id);
+      } else void refresh();
     };
     document.addEventListener('visibilitychange', wake);
     window.addEventListener('online', wake);

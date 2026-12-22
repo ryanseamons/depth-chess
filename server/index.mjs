@@ -15,6 +15,11 @@ const DB_PATH = path.join(DATA_DIR, 'offbook.db');
 const CODE_DIR = path.dirname(fs.realpathSync(fileURLToPath(import.meta.url)));
 const load = (file) => import(pathToFileURL(path.join(CODE_DIR, file)).href);
 const { mergeStores } = await load('../shared/merge.mjs');
+const { createTables, addGame, gameFromPage, Importer } = await load('./chess/store.mjs');
+const { Analyzer, engineAvailable, movesOf } = await load('./chess/analyze.mjs');
+const { statsOf } = await load('./chess/stats.mjs');
+const { linkFor, answerAgent } = await load('./chess/agent.mjs');
+const { TAGS } = await load('./chess/tagger.mjs');
 
 // Load optional local .env file without external dependencies
 function loadEnvFile(filePath) {
@@ -75,6 +80,11 @@ db.exec(`
     updated_at INTEGER NOT NULL
   );
 `);
+
+createTables(db);
+const analyzer = new Analyzer(db);
+const importer = new Importer(db, () => void analyzer.run());
+void analyzer.run();
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -524,7 +534,104 @@ async function handleApi(req, res, urlObj) {
     return sendJson(res, 200, { ok: true, progress: saved.store, updatedAt: saved.updatedAt });
   }
 
+  if (pathname === '/api/games' || pathname.startsWith('/api/games/') || pathname.startsWith('/api/agent')) {
+    const { user } = resolveRequestUser(req);
+    if (!user) return sendJson(res, 401, { error: 'Pick your name first.' });
+    return handleGames(req, res, urlObj, user);
+  }
+
   return sendJson(res, 404, { error: 'Unknown API route.' });
+}
+
+const GAME_LIST = `SELECT id, source, played_at AS playedAt, you, me, opponent, my_rating AS myRating, opponent_rating AS opponentRating,
+  time_class AS timeClass, outcome, ended, opening, url, bot_id AS botId, helped, analyzed, story, start_fen AS startFen, san
+  FROM games WHERE user_id = ? ORDER BY played_at DESC`;
+
+const gamesStatus = (userId) => ({
+  chesscom: importer.status(userId), waiting: analyzer.waiting(userId), engine: engineAvailable,
+  count: db.prepare('SELECT COUNT(*) n FROM games WHERE user_id = ?').get(userId).n,
+});
+
+function originOf(req) {
+  return `${isHttpsRequest(req) ? 'https' : 'http'}://${req.headers['x-forwarded-host'] || req.headers.host}`;
+}
+
+async function handleGames(req, res, { pathname }, user) {
+  const route = `${req.method} ${pathname}`;
+
+  if (route === 'GET /api/games') {
+    importer.refresh(user.id);
+    const games = db.prepare(GAME_LIST).all(user.id).map((g) => ({ ...g, story: g.story ? JSON.parse(g.story) : null, analyzed: g.analyzed > 0 }));
+    return sendJson(res, 200, { games, ...gamesStatus(user.id) });
+  }
+
+  // Small enough to ask for every few seconds while games are coming in.
+  if (route === 'GET /api/games/status') return sendJson(res, 200, gamesStatus(user.id));
+
+  // Finished bot games and pasted games. Sending the same game twice is harmless.
+  if (route === 'POST /api/games') {
+    const body = await readJsonBody(req);
+    if (body.userId && body.userId !== user.id) return sendJson(res, 409, { error: 'Player changed.' });
+    const saved = [];
+    for (const raw of (Array.isArray(body.games) ? body.games : []).slice(0, 100)) {
+      try {
+        const game = gameFromPage(user.id, raw);
+        addGame(db, game);
+        saved.push(game.id);
+      } catch (error) {
+        if (body.games.length === 1) return sendJson(res, 400, { error: error.message });
+      }
+    }
+    void analyzer.run();
+    return sendJson(res, 200, { saved });
+  }
+
+  if (route === 'POST /api/games/chesscom') {
+    const body = await readJsonBody(req);
+    try {
+      await importer.connect(user.id, body.username);
+    } catch (error) {
+      return sendJson(res, 400, { error: error instanceof TypeError ? 'Chess.com didn’t answer. Check your connection.' : error.message });
+    }
+    return sendJson(res, 200, importer.status(user.id));
+  }
+
+  if (route === 'GET /api/games/stats') return sendJson(res, 200, statsOf(db, user.id));
+
+  if (route === 'GET /api/agent' || route === 'POST /api/agent/renew') {
+    const link = linkFor(db, user.id, req.method === 'POST');
+    return sendJson(res, 200, { url: `${originOf(req)}/agent/${link.token}`, lastRead: link.last_read });
+  }
+
+  const id = req.method === 'GET' && pathname.match(/^\/api\/games\/view\/(.+)$/)?.[1];
+  if (id) {
+    const g = db.prepare('SELECT * FROM games WHERE user_id = ? AND id = ?').get(user.id, decodeURIComponent(id));
+    if (!g) return sendJson(res, 404, { error: 'That game isn’t here.' });
+    if (g.analyzed <= 0) analyzer.open(user.id, g.id);
+    const analysis = g.analysis ? JSON.parse(g.analysis) : null;
+    const clocks = g.clocks ? JSON.parse(g.clocks) : null;
+    return sendJson(res, 200, {
+      id: g.id, analyzed: g.analyzed > 0, failed: g.analyzed < 0 || !engineAvailable,
+      moves: movesOf(g).map((m, i) => ({
+        san: m.san, uci: m.uci, mine: m.by_you, before: m.fen_before, after: m.fen_after, clock: clocks?.[i] ?? null,
+        ...(analysis?.[i] ? { ...analysis[i], tag: NO_LABEL.has(analysis[i].tag) ? null : TAGS[analysis[i].tag] ?? null, tags: undefined } : {}),
+      })),
+    });
+  }
+
+  return sendJson(res, 404, { error: 'Unknown API route.' });
+}
+const NO_LABEL = new Set(['unclear', null]);
+
+// The private page someone hands to their own AI agent. The long random token is the key.
+function serveAgent(req, res, urlObj) {
+  const [, , token = '', ...rest] = urlObj.pathname.replace(/\/$/, '').split('/');
+  const answer = answerAgent({
+    db, token, rest: rest.join('/'), query: urlObj.searchParams, origin: originOf(req),
+    getProgress: (id) => getUserProgress(id)?.store, waitingFor: (id) => analyzer.waiting(id),
+  }) ?? { status: 404, type: 'text/plain; charset=utf-8', body: 'This link doesn’t work any more. Ask for a new one in Offbook.\n' };
+  res.writeHead(answer.status ?? 200, { 'Content-Type': answer.type, 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', 'Referrer-Policy': 'no-referrer' });
+  res.end(req.method === 'HEAD' ? undefined : answer.body);
 }
 
 function serveStatic(req, res, urlObj) {
@@ -538,7 +645,7 @@ function serveStatic(req, res, urlObj) {
   }
 
   const ext = path.extname(filePath).toLowerCase();
-  const isImmutable = safePath.startsWith('/assets/') || safePath.startsWith('/pieces/') || safePath.startsWith('/sounds/');
+  const isImmutable = safePath.startsWith('/assets/') || safePath.startsWith('/pieces/') || safePath.startsWith('/sounds/') || safePath.startsWith('/engine/');
   res.writeHead(200, {
     'Content-Type': MIME[ext] || 'application/octet-stream',
     'Cache-Control': isImmutable ? 'public, max-age=31536000, immutable' : 'no-cache',
@@ -558,6 +665,7 @@ async function handleRequest(req, res) {
       res.end('Method Not Allowed');
       return;
     }
+    if (urlObj.pathname.startsWith('/agent/')) return serveAgent(req, res, urlObj);
     serveStatic(req, res, urlObj);
   } catch (err) {
     console.error('[offbook-server]', err);

@@ -9,7 +9,9 @@
     "build": "tsc -b && vite build",
     "serve": "node server/index.mjs",
     "preview": "vite preview --port 5175",
-    "verify:repertoire": "node --import tsx scripts/verify-repertoire.ts"
+    "verify:repertoire": "node --import tsx scripts/verify-repertoire.ts",
+    "verify:engine": "node --import tsx scripts/verify-engine.ts",
+    "verify:bots": "node --import tsx scripts/bot-ladder.ts"
   },
   "dependencies": {
     "chess.js": "^1.4.0",

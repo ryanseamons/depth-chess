@@ -1,13 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
-import { BookOpen, Compass, LayoutGrid, Radar, User, Volume2, VolumeX, Zap } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { BookOpen, Compass, LayoutGrid, ScrollText, Swords, User, Volume2, VolumeX, Zap } from 'lucide-react';
 import type { AppView, BoardTheme, ScoutReport, StudioMode } from './types';
 import { getCompiledRepertoire } from './engine/compiler';
 import { exportProgressJson, getDueQueue, importProgressJson } from './engine/srs';
+import { sendGames } from './engine/games';
 import { setSoundMuted } from './utils/sound';
 import { AccountModal } from './components/AccountModal';
 import { Dashboard } from './components/Dashboard';
 import { PracticeStudio } from './components/PracticeStudio';
-import { ScoutView } from './components/ScoutView';
+import { PlayView } from './components/PlayView';
+import { GamesView } from './components/GamesView';
 import { usePlayer } from './components/usePlayer';
 
 export function App() {
@@ -63,7 +65,7 @@ export function App() {
     setView('studio');
   };
 
-  const handleReportLoaded = (report: ScoutReport) => {
+  const handleReportLoaded = useCallback((report: ScoutReport) => {
     updateStore((prev) => ({
       ...prev,
       observedOpponentMoves: {
@@ -71,7 +73,13 @@ export function App() {
         ...report.observedOpponentMoves,
       },
     }));
-  };
+  }, [updateStore]);
+
+  const [gameToOpen, setGameToOpen] = useState<string | null>(null);
+  const handleOpened = useCallback(() => setGameToOpen(null), []);
+  const handleFinished = useCallback(() => {
+    if (user) void sendGames(user.id);
+  }, [user]);
 
   const handleExportBackup = () => {
     const json = exportProgressJson(store);
@@ -145,12 +153,22 @@ export function App() {
 
         <button
           type="button"
-          className={`rail-btn ${view === 'scout' ? 'active' : ''}`}
-          title="Chess.com Scout"
-          aria-label="Chess.com Scout"
-          onClick={() => setView('scout')}
+          className={`rail-btn ${view === 'play' ? 'active' : ''}`}
+          title="Play a bot"
+          aria-label="Play a bot"
+          onClick={() => setView('play')}
         >
-          <Radar size={20} />
+          <Swords size={20} />
+        </button>
+
+        <button
+          type="button"
+          className={`rail-btn ${view === 'games' ? 'active' : ''}`}
+          title="Your games"
+          aria-label="Your games"
+          onClick={() => setView('games')}
+        >
+          <ScrollText size={20} />
         </button>
 
         <div className="rail-spacer" />
@@ -198,7 +216,8 @@ export function App() {
             onOpenCourse={openCourse}
             onStartDueReps={handleStartDueReps}
             onStartBlitz={() => openCourse(openingId, variationId, 'blitz')}
-            onOpenScout={() => setView('scout')}
+            onOpenGames={() => setView('games')}
+            onOpenPlay={() => setView('play')}
             onExportBackup={handleExportBackup}
             onImportBackup={handleImportBackup}
           />
@@ -240,13 +259,35 @@ export function App() {
           />
         )}
 
-        {view === 'scout' && (
-          <ScoutView
+        {view === 'play' && (
+          <PlayView
+            owner={user?.id ?? null}
+            playerName={user?.name ?? null}
             repertoire={repertoire}
-            savedUsername={store.chesscomUsername}
+            store={store}
             boardTheme={boardTheme}
-            onReportLoaded={handleReportLoaded}
-            onJumpToFix={(opId, varId, mode) => openCourse(opId, varId, mode)}
+            onUpdateStore={updateStore}
+            onFinished={handleFinished}
+            onReview={(id) => {
+              setGameToOpen(id);
+              setView('games');
+            }}
+          />
+        )}
+
+        {view === 'games' && (
+          <GamesView
+            owner={user?.id ?? null}
+            playerName={user?.name ?? null}
+            repertoire={repertoire}
+            boardTheme={boardTheme}
+            openGameId={gameToOpen}
+            onOpened={handleOpened}
+            onNeedName={() => setAccountOpen(true)}
+            onLinked={(username) => updateSettings({ chesscomUsername: username })}
+            onReport={handleReportLoaded}
+            onPractice={(opId, varId, mode) => openCourse(opId, varId, mode)}
+            onPlay={() => setView('play')}
           />
         )}
       </main>
