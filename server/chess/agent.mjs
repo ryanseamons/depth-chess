@@ -1,9 +1,10 @@
 // What someone's own AI agent reads: a plain guide with the summary on top, and the raw data behind it. Read-only.
 import crypto from 'node:crypto';
-import { costliest, statsOf } from './stats.mjs';
-import { movesOf } from './analyze.mjs';
+import { costliest, sanLine, statsOf } from './stats.mjs';
+import { AUTO, movesOf } from './analyze.mjs';
+import { TAGS } from './tagger.mjs';
 
-const day = (ms) => (ms ? new Date(ms).toISOString().slice(0, 10) : 'never');
+const day = (ms) => (ms ? new Date(ms).toLocaleDateString('en-CA') : 'never'); // the player's own calendar
 const rec = (r) => `${r.wins} won, ${r.losses} lost, ${r.draws} drawn (${r.games} games${r.score == null ? '' : `, ${r.score}% score`})`;
 const quality = (q) => (q ? `${q.chanceLostPerMove} points of winning chance lost per move, ${q.blunderPercent}% blunders, ${q.mistakePercent}% mistakes, ${q.bestMovePercent}% best moves (${q.moves} moves)` : 'not enough analysed moves');
 const title = (id) => id.split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
@@ -52,8 +53,8 @@ export function fullGame(g) {
     moveList: movesOf(g).map((m, i) => {
       const a = analysis[i];
       return {
-        ply: m.ply, move: Math.floor(m.ply / 2) + 1, san: m.san, mine: m.by_you, fenBefore: m.fen_before, secondsLeft: clocks?.[i] ?? null,
-        ...(a ? { grade: a.grade, moverChanceBefore: Math.round(a.win + a.lost), moverChanceAfter: a.win, chanceLost: a.lost, better: a.bestSan, betterLine: a.pv, bestReply: a.reply, phase: a.phase, patterns: a.tags } : {}),
+        ply: m.ply, move: Math.floor(m.ply / 2) + 1, san: m.san, mine: m.by_you, fenBefore: m.fen_before, secondsLeft: clocks?.left[i] ?? null,
+        ...(a ? { grade: a.grade, moverChanceBefore: Math.round(a.win + a.lost), moverChanceAfter: a.win, chanceLost: a.lost, better: a.bestSan, betterLine: sanLine(m.fen_before, a.pv), theirBestReply: sanLine(m.fen_after, a.reply), phase: a.phase, patterns: a.tags.filter((t) => t !== 'unclear').map((t) => TAGS[t] ?? t) } : {}),
       };
     }),
   };
@@ -80,15 +81,17 @@ What the plan can use in Offbook: Practice, Drill and Spar for openings; Play fo
 
 ## More data
 
-- ${base}/moments.json: the costliest moves with positions, what was better and how it was punished
-- ${base}/games.json: every game, newest first. Add ?limit=50&offset=0 to page through
+- ${base}/moments.json: their 40 costliest moves, biggest first, at most four from one game, with the position, what was better and how it could be punished
+- ${base}/games.json: every game, newest first. It gives 100 at a time; page with ?limit=500&offset=0 (500 is the most)
 - ${base}/games/GAME_ID.json: one game, move by move, with the engine’s view and the clock
 - ${base}/progress.json: opening practice in Offbook
-- ${base}/export.json: everything in one file
+- ${base}/export.json: this guide, the statistics and the newest 300 games move by move, in one file
+
+Moves are in standard notation. In a game, chance fields are for whoever made that move, “mine” marks the player’s own moves, “chanceLost” is what the move gave up, and “theirBestReply” is how the engine would answer it. GAME_ID is the whole id, including the part before the colon.
 
 ## What the numbers mean
 
-Stockfish (depth 14) checked every position. “Winning chance” runs from 0 to 100. A move that gives up 5 to 10 points is an inaccuracy, 10 to 20 a mistake, 20 or more a blunder. Real players rated around 800 give up about 6 points per move on average, around 1000 about 5, around 1200 about 4. Those come from a small local sample, so treat them as rough.
+Stockfish (depth 14) checked every position. “Winning chance” runs from 0 to 100. A move that gives up 5 to 10 points is an inaccuracy, 10 to 20 a mistake, 20 or more a blunder. Offbook checks the newest ${AUTO} games by itself, plus any older game the player opens. Slow games are played more carefully, so don’t compare daily games with blitz. Real players rated around 800 give up about 6 points per move on average, around 1000 about 5, around 1200 about 4. Those come from a small local sample, so treat them as rough and don’t stretch them to higher ratings.
 
 ## Summary
 
@@ -96,10 +99,10 @@ Games: ${rec(s.totals.all)}, from ${day(s.from)} to ${day(s.to)}. Bot games are 
 Last 30: ${rec(s.totals.last30)}
 As White: ${rec(s.totals.asWhite)}
 As Black: ${rec(s.totals.asBlack)}
-Analysed by the engine: ${s.analysedGames} games${waiting ? `, ${waiting} still waiting. Check back later for the full picture` : ''}
+Analysed by the engine: ${s.analysedGames} games${s.analysedGames ? ` (${s.analysedBySpeed.map((x) => `${x.games} ${x.timeClass}`).join(', ')})` : ''}${waiting ? `, ${waiting} still waiting. Check back later for the full picture` : ''}
 
 ### Ratings
-${list(s.ratings, (r) => `${r.timeClass}: ${r.now} now, ${r.peak} at best, ${r.first} in the first game here${r.thirtyGamesAgo ? `, ${r.thirtyGamesAgo} thirty games ago` : ''} (${r.games} rated games)`, 'No rated games yet.')}
+${list(s.ratings, (r) => `${r.timeClass}: ${r.now} now, ${r.peak} at best, ${r.first} in the first game here${r.thirtyGamesAgo ? `, ${r.thirtyGamesAgo} thirty games ago` : ''} (${r.games} rated ${r.games === 1 ? 'game' : 'games'}, last on ${day(r.lastPlayed)})`, 'No rated games yet.')}
 
 ### Quality of moves
 All: ${quality(s.quality)}
@@ -109,13 +112,14 @@ Endgame: ${quality(s.phases.endgame)}
 ${s.trend ? `Older half of the analysed games: ${quality(s.trend.older)}\nNewer half: ${quality(s.trend.newer)}` : 'Not enough analysed games for a trend.'}
 
 ### Mistakes that repeat
-${list(s.patterns.slice(0, 12), (x) => `${x.label}: ${x.times} times in ${x.games} games, about ${x.chanceLost} points each`, 'None found yet.')}
+How often each pattern was the main reason a move lost ground, small slips included.
+${list(s.patterns.slice(0, 12), (x) => `${x.label}: ${x.times} ${x.times === 1 ? 'time' : 'times'} in ${x.games} ${x.games === 1 ? 'game' : 'games'}, about ${x.chanceLost} points each`, 'None found yet.')}
 
 ### Winning and losing
 - Reached a winning position (85% or better) in ${s.winningPositions.games} analysed games and won ${s.winningPositions.won} of them.
 - Was in trouble after move 10 (under 35%) in ${s.comebacks.badOpenings} and still won ${s.comebacks.won}.
 - Losses ended by: ${s.howGamesAreLost.map((x) => `${x.how} ${x.games}`).join(', ') || 'none yet'}.
-${s.clock ? `- Played ${s.clock.movesIn3SecondsPercent}% of moves in 3 seconds or less. Of ${s.clock.blunders} blunders, ${s.clock.blundersIn3SecondsPercent ?? 0}% were played that fast.` : '- No clock times available.'}
+${s.clock ? `- With a clock running (not daily games, ${s.clock.moves} moves), played ${s.clock.movesIn3SecondsPercent}% of moves in 3 seconds or less. Of ${s.clock.blunders} blunders, ${s.clock.blundersIn3SecondsPercent ?? 0}% were played that fast.` : '- No analysed games with a running clock, so nothing here about speed.'}
 
 ### Openings they reach
 ${list(s.openings.slice(0, 12), (o) => `${o.color}, ${o.name}: ${rec(o)}${o.chanceAfterMove10 == null ? '' : `; ${o.chanceAfterMove10}% winning chance after move 10 (${o.analysed} analysed)`}`, 'No openings recorded yet.')}
@@ -148,9 +152,9 @@ export function answerAgent({ db, token, rest, query, origin, getProgress, waiti
     return json({ total: db.prepare('SELECT COUNT(*) n FROM games WHERE user_id = ?').get(user.id).n, limit, offset, games: games(limit, offset).map(brief) });
   }
   if (rest === 'export.json') {
-    return json({ guide: guide({ db, user, progress, base, waiting: waitingFor(user.id) }), stats: statsOf(db, user.id), costliestMoves: costliest(db, user.id), practice: practice(progress), games: games(300).map(fullGame) });
+    return json({ guide: guide({ db, user, progress, base, waiting: waitingFor(user.id) }), stats: statsOf(db, user.id), costliestMoves: costliest(db, user.id), practice: practice(progress), totalGames: games().length, note: 'games holds the newest 300. The rest are in games.json.', games: games(300).map(fullGame) });
   }
   const id = rest.match(/^games\/(.+?)(?:\.json)?$/)?.[1];
-  const game = id && db.prepare('SELECT * FROM games WHERE user_id = ? AND id = ?').get(user.id, decodeURIComponent(id));
+  const game = id && db.prepare('SELECT * FROM games WHERE user_id = ? AND id = ?').get(user.id, decodeURIComponent(id).includes(':') ? decodeURIComponent(id) : `chesscom:${id}`);
   return game ? json(fullGame(game)) : { status: 404, type: 'text/plain; charset=utf-8', body: `Nothing here. Start at ${base}\n` };
 }

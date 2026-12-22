@@ -32,13 +32,14 @@ function summarize(input: GameInput, repertoire: CompiledRepertoire,
   for (const [i, move] of moves.entries()) {
     const key = move.before.split(' ').slice(0, 4).join(' ');
     const isOpponentDeviation = move.color !== side;
+    const edges = repertoire.globalIndex[side][key];
+    if (!edges?.length) continue;
+    // Only positions in the book: that's all Spar looks at, and this is saved with their progress.
     if (isOpponentDeviation) {
       const counts = observed[key] ??= {};
       counts[move.lan] = (counts[move.lan] ?? 0) + 1;
     }
     if (firstDeviation && !firstDeviation.isOpponentDeviation) continue;
-    const edges = repertoire.globalIndex[side][key];
-    if (!edges?.length) continue;
     const matches = edges.filter(edge => edge.uci === move.lan);
     const candidates = matches.length ? matches : edges;
     const preferred = candidates.find(edge => edge.openingId === matchedOpeningId);
@@ -54,8 +55,13 @@ function summarize(input: GameInput, repertoire: CompiledRepertoire,
       continue;
     }
     if (firstDeviation && isOpponentDeviation) continue;
-    // An unmatched first move gives no evidence for a particular opening.
-    if (!matchedOpeningId && (i === 0 || edges.some(e => e.openingId !== edge.openingId))) continue;
+    // A different first move from either side is a different opening, not a departure from this one.
+    if (i < 2) {
+      matchedOpeningId = matchedVariationId = null;
+      lastBookPly = 0;
+      continue;
+    }
+    if (!matchedOpeningId && edges.some(e => e.openingId !== edge.openingId)) continue;
     matchedOpeningId = edge.openingId;
     matchedVariationId = variationId;
     firstDeviation = {

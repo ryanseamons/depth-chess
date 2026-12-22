@@ -180,8 +180,7 @@ export function GameViewer({ game, repertoire, boardTheme, onBack, onPractice }:
 
           {detail?.analyzed && moves.length > 1 && <ChanceChart game={game} moves={moves} at={at} onSelect={setAt} />}
 
-          {/* A different first move is a different opening, not a slip. */}
-          {book?.matchedOpeningId && (!left || left.ply > 2) && (
+          {book?.matchedOpeningId && (
             <div className="counter-card">
               <div className="counter-card-head">Your {book.openingName} book</div>
               <p className="page-sub">

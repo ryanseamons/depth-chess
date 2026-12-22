@@ -1,4 +1,5 @@
 // Where a player stands, worked out from their games. Every number keeps its count, so a thin sample never looks like a verdict.
+import { Chess } from 'chess.js';
 import { TAGS } from './tagger.mjs';
 import { movesOf } from './analyze.mjs';
 
@@ -33,8 +34,8 @@ function ownMoves(games) {
     const clocks = g.clocks ? JSON.parse(g.clocks) : null;
     return JSON.parse(g.analysis).flatMap((m, ply) => {
       if ((ply % 2 === 0) !== ((g.you === 'w') === !g.start_fen?.includes(' b '))) return [];
-      const spent = clocks && ply >= 2 ? Math.max(0, clocks[ply - 2] - clocks[ply]) : null;
-      return [{ ...m, ply, game: g, left: clocks?.[ply] ?? null, spent }];
+      const spent = clocks && ply >= 2 ? Math.max(0, clocks.left[ply - 2] - clocks.left[ply] + clocks.inc) : null;
+      return [{ ...m, ply, game: g, left: clocks?.left[ply] ?? null, spent }];
     });
   });
 }
@@ -45,12 +46,12 @@ export function statsOf(db, userId) {
   const all = db.prepare('SELECT * FROM games WHERE user_id = ? ORDER BY played_at').all(userId);
   const real = all.filter((g) => g.source !== 'bot');
   const bots = all.filter((g) => g.source === 'bot');
-  const analysed = real.filter((g) => g.analyzed > 0 && g.analysis);
+  const analysed = real.filter((g) => g.analyzed > 0 && g.analysis && g.san.split(' ').length >= 10); // a game that ended at once says nothing
   const moves = ownMoves(analysed);
   const stories = analysed.map((g) => ({ g, story: JSON.parse(g.story ?? 'null') })).filter((x) => x.story);
 
   const ratings = [...groupBy(real.filter((g) => g.rated && g.my_rating && g.time_class), (g) => g.time_class)].map(([timeClass, games]) => ({
-    timeClass, games: games.length, now: games.at(-1).my_rating, first: games[0].my_rating,
+    timeClass, games: games.length, now: games.at(-1).my_rating, lastPlayed: games.at(-1).played_at, first: games[0].my_rating,
     peak: Math.max(...games.map((g) => g.my_rating)), thirtyGamesAgo: games.length > 30 ? games.at(-31).my_rating : null,
   })).sort((a, b) => b.games - a.games);
 
@@ -85,6 +86,7 @@ export function statsOf(db, userId) {
     from: real[0]?.played_at ?? null, to: real.at(-1)?.played_at ?? null,
     ratings,
     analysedGames: analysed.length,
+    analysedBySpeed: [...groupBy(analysed, (g) => g.time_class ?? 'other')].map(([timeClass, games]) => ({ timeClass, games: games.length })).sort((a, b) => b.games - a.games),
     quality: moveQuality(moves),
     phases: Object.fromEntries(['opening', 'middlegame', 'endgame'].map((p) => [p, moveQuality(moves.filter((m) => m.phase === p))])),
     trend: analysed.length >= 20 ? { older: moveQuality(moves.filter((m) => m.game.played_at < cut)), newer: moveQuality(moves.filter((m) => m.game.played_at >= cut)), gamesInEachHalf: half } : null,
@@ -100,30 +102,35 @@ export function statsOf(db, userId) {
   };
 }
 
-/** The moves that cost the most, one per run of trouble, newest games first. */
-export function costliest(db, userId, limit = 40) {
-  const games = db.prepare('SELECT * FROM games WHERE user_id = ? AND analyzed > 0 AND analysis IS NOT NULL ORDER BY played_at DESC LIMIT 60').all(userId);
+/** An engine line in ordinary notation. */
+export function sanLine(fen, pv) {
+  const board = new Chess(fen);
   const out = [];
-  for (const g of games) {
-    const analysis = JSON.parse(g.analysis);
-    const taken = [];
-    const costly = movesOf(g)
-      .map((m) => ({ ...m, a: analysis[m.ply] }))
-      .filter((m) => m.by_you && m.a && m.a.lost >= 15 && m.a.win + m.a.lost > 15)
-      .sort((a, b) => b.a.lost - a.a.lost);
-    for (const m of costly) {
-      if (taken.length === 3) break;
-      if (taken.some((t) => Math.abs(t.ply - m.ply) <= 6)) continue;
-      taken.push(m);
+  for (const uci of (pv || '').split(' ').filter(Boolean)) {
+    try {
+      out.push(board.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }).san);
+    } catch {
+      break;
     }
-    for (const m of taken.sort((a, b) => a.ply - b.ply)) {
-      out.push({
-        gameId: g.id, date: new Date(g.played_at).toISOString().slice(0, 10), opponent: g.opponent, color: g.you === 'w' ? 'White' : 'Black',
-        move: Math.floor(m.ply / 2) + 1, fen: m.fen_before, played: m.san, better: m.a.bestSan, betterLine: m.a.pv, punishedBy: m.a.reply,
-        winningChanceBefore: Math.round(m.a.win + m.a.lost), winningChanceAfter: m.a.win, pattern: m.a.tag === 'unclear' ? null : TAGS[m.a.tag] ?? null, phase: m.a.phase,
-      });
-    }
-    if (out.length >= limit) break;
   }
-  return out;
+  return out.join(' ');
+}
+
+/** Their most expensive moves across every analysed game, biggest first, at most four from one game. */
+export function costliest(db, userId, limit = 40) {
+  const games = db.prepare('SELECT * FROM games WHERE user_id = ? AND analyzed > 0 AND analysis IS NOT NULL').all(userId);
+  return games
+    .flatMap((g) => {
+      const analysis = JSON.parse(g.analysis);
+      return movesOf(g).map((m) => ({ g, m, a: analysis[m.ply] })).filter(({ m, a }) => m.by_you && a?.lost >= 10)
+        .sort((x, y) => y.a.lost - x.a.lost).slice(0, 4);
+    })
+    .sort((x, y) => y.a.lost - x.a.lost)
+    .slice(0, limit)
+    .map(({ g, m, a }) => ({
+      gameId: g.id, date: new Date(g.played_at).toISOString().slice(0, 10), opponent: g.opponent, timeClass: g.time_class, outcome: g.outcome,
+      color: g.you === 'w' ? 'White' : 'Black', move: Math.floor(m.ply / 2) + 1, fen: m.fen_before, played: m.san, better: a.bestSan,
+      betterLine: sanLine(m.fen_before, a.pv), punishedBy: sanLine(m.fen_after, a.reply),
+      chanceBefore: Math.round(a.win + a.lost), chanceAfter: a.win, chanceLost: a.lost, pattern: a.tag === 'unclear' ? null : TAGS[a.tag] ?? null, phase: a.phase,
+    }));
 }

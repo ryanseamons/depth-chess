@@ -613,7 +613,7 @@ async function handleGames(req, res, { pathname }, user) {
     return sendJson(res, 200, {
       id: g.id, analyzed: g.analyzed > 0, failed: g.analyzed < 0 || !engineAvailable,
       moves: movesOf(g).map((m, i) => ({
-        san: m.san, uci: m.uci, mine: m.by_you, before: m.fen_before, after: m.fen_after, clock: clocks?.[i] ?? null,
+        san: m.san, uci: m.uci, mine: m.by_you, before: m.fen_before, after: m.fen_after, clock: clocks?.left[i] ?? null,
         ...(analysis?.[i] ? { ...analysis[i], tag: NO_LABEL.has(analysis[i].tag) ? null : TAGS[analysis[i].tag] ?? null, tags: undefined } : {}),
       })),
     });

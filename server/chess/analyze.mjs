@@ -105,7 +105,7 @@ async function analyzeGame(game, pool) {
   };
 }
 
-const AUTO = 100; // newest games per player analysed without being asked
+export const AUTO = 100; // newest games per player analysed without being asked
 
 /** Works through finished games in the background, any game someone opens first. */
 export class Analyzer {

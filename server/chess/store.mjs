@@ -28,7 +28,7 @@ export function createTables(db) {
       url TEXT,
       start_fen TEXT,
       san TEXT NOT NULL,
-      clocks TEXT,                   -- seconds left after each move, when Chess.com says
+      clocks TEXT,                   -- { left: seconds left after each move, inc: seconds added per move }; not for daily games
       bot_id TEXT,
       helped INTEGER NOT NULL DEFAULT 0,
       analyzed INTEGER NOT NULL DEFAULT 0,
@@ -116,7 +116,8 @@ function fromChesscom(userId, username, game) {
     ended: outcome === 'win' ? them.result : me.result,
     // "Italian-Game-Two-Knights-Defense-4.Ng5-d5" reads better without the move list on the end.
     opening: slug ? slug.replace(/-(?:with-)?\d+[.-].*$/, '').replaceAll('-', ' ').trim() || null : null,
-    url: game.url, start_fen: custom, san: san.join(' '), clocks: clocks.length === san.length ? JSON.stringify(clocks) : null,
+    url: game.url, start_fen: custom, san: san.join(' '), // Daily games report days, not a running clock.
+    clocks: game.time_class !== 'daily' && clocks.length === san.length ? JSON.stringify({ left: clocks, inc: Number(String(game.time_control).split('+')[1]) || 0 }) : null,
   };
 }
 
