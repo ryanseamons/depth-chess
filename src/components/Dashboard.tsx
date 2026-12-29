@@ -143,7 +143,9 @@ export function Dashboard({
 
         <div>
           <div className="today-hero-kicker">
-            {IS_STATIC_DEMO ? 'Interactive Demo · Runs 100% in your browser' : 'Today’s session'}
+            {IS_STATIC_DEMO
+              ? 'DEPTH // INTERACTIVE BROWSER DEMO'
+              : 'DEPTH // PERSONAL CHESS STUDIO'}
           </div>
           {dueCount > 0 ? (
             <>
@@ -151,7 +153,7 @@ export function Dashboard({
                 {dueCount} rep{dueCount === 1 ? '' : 's'} due — about {estMinutes} min
               </h1>
               <p className="dash-sub">
-                Grouped by color so the board flips at most once. Shared opening moves are never repeated twice.
+                Learn why chess moves work + plug in your own AI coach. Shared opening moves are never repeated twice.
               </p>
             </>
           ) : next.kind === 'solo' ? (

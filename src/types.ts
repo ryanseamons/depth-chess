@@ -4,7 +4,13 @@ export type UCI = string; // 'e2e4', 'e7e8q'
 export type PositionKey = string; // Normalized FEN (first 4 fields)
 
 export type ArrowKind = 'plan' | 'play' | 'idea' | 'threat';
-export type BoardTheme = 'linen' | 'walnut' | 'green' | 'slate';
+export type BoardTheme = 'auto' | 'linen' | 'walnut' | 'green' | 'slate';
+export type StudioEdition =
+  | 'neon-noir'
+  | 'gris-paper'
+  | 'hades-gold'
+  | 'frontier-leather'
+  | 'swiss-graphite';
 
 export interface BoardArrow {
   from: Square;
@@ -213,6 +219,7 @@ export interface ProgressStore {
   blitzHighScore: number;
   soundEnabled: boolean;
   boardTheme?: BoardTheme;
+  studioEdition?: StudioEdition;
   chesscomUsername: string;
   observedOpponentMoves: Record<PositionKey, Record<UCI, number>>; // From Chess.com games
   walkthroughs?: Record<string, { count: number; last: number }>; // variationId -> guided run-throughs finished

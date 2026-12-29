@@ -66,6 +66,7 @@ export function mergeStores(a, b) {
     blitzHighScore: Math.max(a.blitzHighScore || 0, b.blitzHighScore || 0),
     soundEnabled: settings.soundEnabled ?? fallback.soundEnabled ?? true,
     ...(settings.boardTheme ?? fallback.boardTheme ? { boardTheme: settings.boardTheme ?? fallback.boardTheme } : {}),
+    ...(settings.studioEdition ?? fallback.studioEdition ? { studioEdition: settings.studioEdition ?? fallback.studioEdition } : {}),
     chesscomUsername: settings.chesscomUsername || fallback.chesscomUsername || '',
     ...(settings.settingsAt ? { settingsAt: settings.settingsAt } : {}),
     observedOpponentMoves,

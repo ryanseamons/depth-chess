@@ -1,28 +1,35 @@
-# Offbook
+# Depth
 
-A self-hosted chess opening trainer and bot ladder built for developing players (around 600 to 1200 Elo) who want to learn why opening moves work instead of memorizing lines blind.
+A personal chess studio built to help you think a few moves ahead, understand your openings, and run your own AI agent to coach your games.
 
-I built this after looking at paid opening trainers. Everything runs locally on your own machine or as a static browser demo with Stockfish 17.1 WASM built in.
+**Learn why chess moves work + plug in your own AI coach.**
 
-![Offbook dashboard showing thermal mastery heat across 8 openings](docs/shots/dashboard.png)
+I built this after looking at paid opening trainers. It runs locally on your own machine or as a zero-backend browser demo with Stockfish 17.1 WASM built in.
+
+![Depth dashboard in Neon Noir edition](docs/shots/dashboard.png)
 
 ## What is inside
 
-- **8 openings, 30 variations, 136 student positions** (verified against `chess.js` and checked with Stockfish):
+- **8 openings, 30 variations, 136 student positions** (checked against `chess.js` and Stockfish):
   - **White:** Italian Game, London System, Alapin Sicilian, Caro-Kann Exchange.
   - **Black:** Open Game Survival (Early Queen and Scholar's Mate counters), Two Knights Defense (Fried Liver counter), Queen's Pawn Defense (QGD and Anti-London), Sicilian Defense (Bowdler counter).
-- **Walkthrough, solo practice, and guides:** Step-by-step arrows, plain-English explanations with clickable square highlights (`f7`, `c4`, `Na5`), live trap demos, variation outlines, and curated YouTube lessons for each opening.
-- **Spaced repetition and drills:** Position-keyed FSRS reviews (shared trunk moves are never drilled twice), threat-arrow mistake coaching, 185 square-tap Idea Checks, a 60-second Blitz mode, and Spar (an opponent that sometimes leaves the book, with Stockfish judging your replies).
-- **8 bots in the browser:** Pip (~450) through full Stockfish (2800+), powered by local Stockfish 17.1 WASM. Hints, takebacks, and games that survive a page reload.
-- **Your games and AI coach (self-hosted):** Enter a Chess.com username to import up to about 3,000 finished games alongside your bot games. Local Stockfish reviews the newest 100 (plus any older game you open), maps where you left your book, and gives you a read-only link an AI agent can read to assess your play.
+- **Walkthrough, solo practice, and guides:** Guided arrows, plain-English explanations with clickable square highlights (`e4`, `d5`, `f7`), trap demos, variation outlines, and curated YouTube lessons for each opening.
+- **Spaced repetition and drills:** Position-keyed FSRS reviews (shared opening moves are never drilled twice), threat-arrow mistake coaching, 185 square-tap Idea Checks, a 60-second Blitz mode, and Spar (an opponent that leaves the book, with Stockfish judging your replies).
+- **8 browser bots:** Pip (~450) through full Stockfish (2800+), running locally via Stockfish 17.1 WASM with hints, takebacks, and reload-safe games.
+- **Your games + plug in your own AI coach (self-hosted):** Enter a Chess.com username to import up to about 3,000 finished games alongside your bot games. Local Stockfish reviews the newest 100 (plus any older game you open), maps where you left your book, and gives you a private read-only link (`/agent/<token>`) that any AI agent on your computer can read to coach you.
+- **5 Studio Editions + custom board surfaces:** Switch between **Neon Noir** (default dark), **GRIS Paper** (light mode), **Hades Ink & Gold**, **Frontier Leather**, and **Swiss Graphite** from the header swatch picker, plus independent playing board styles (*Match Studio*, *Warm Linen*, *Walnut*, *Club Green*, *Slate*).
 
-| Interactive Walkthrough | 8 Browser Bots (Stockfish WASM) |
+| Neon Noir (Dark) | GRIS Paper (Light Mode) |
 | --- | --- |
-| ![Guided walkthrough with move arrows and explanations](docs/shots/walkthrough.png) | ![Bot ladder from Pip to Stockfish](docs/shots/bots.png) |
+| ![Walkthrough in Neon Noir](docs/shots/walkthrough.png) | ![Walkthrough in GRIS Paper light mode](docs/shots/walkthrough-gris.png) |
+
+| Hades Ink & Gold | Frontier Leather (8 Bots) |
+| --- | --- |
+| ![Walkthrough in Hades Ink and Gold](docs/shots/walkthrough-hades.png) | ![Bot ladder in Frontier Leather](docs/shots/bots.png) |
 
 | Opening Scout & Departure Board | Mobile Practice View |
 | --- | --- |
-| ![Sample opening scout showing where games left the book](docs/shots/scout.png) | <img src="docs/shots/mobile-practice.png" alt="Mobile walkthrough layout" width="260" /> |
+| ![Interactive sample opening scout](docs/shots/scout.png) | <img src="docs/shots/mobile-practice.png" alt="Mobile walkthrough layout" width="260" /> |
 
 ## Run locally (full self-hosted version)
 
@@ -60,7 +67,7 @@ Or expose it privately over Tailscale HTTPS (Tailscale headers are detected auto
 tailscale serve --bg --https=5175 http://127.0.0.1:5175
 ```
 
-> **Hosting note:** Offbook is designed for localhost, home Wi-Fi, or a private Tailscale network. Profile switching relies on picking a name (or optional Google Sign-In via `GOOGLE_CLIENT_ID` in `.env`), not multi-tenant public authentication. Do not expose `npm run serve` directly to the open internet.
+> **Hosting note:** Depth is built for localhost, home Wi-Fi, or a private Tailscale network. Profile switching relies on picking a name (or optional Google Sign-In via `GOOGLE_CLIENT_ID` in `.env`), not multi-tenant public authentication. Do not expose `npm run serve` directly to the open internet.
 
 To run a second isolated instance with its own database:
 
@@ -70,7 +77,7 @@ OFFBOOK_DATA_DIR=/path/to/data PORT=5176 npm run serve
 
 ## Build and host the static browser demo
 
-You can build a zero-backend static demo that runs entirely in the browser (openings, walkthroughs, drill, 60s Blitz, Spar, all 8 Stockfish WASM bots, and a sample 750-Elo Opening Scout; progress saves to `localStorage`):
+You can build a zero-backend static demo that runs entirely in the browser (all 8 openings, walkthroughs, drill, 60s Blitz, Spar, all 8 Stockfish WASM bots, all 5 Studio Editions, and a sample 750-Elo Opening Scout; progress saves to `localStorage`):
 
 ```sh
 npm run build:demo

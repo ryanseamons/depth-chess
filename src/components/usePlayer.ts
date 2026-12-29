@@ -137,7 +137,7 @@ export function usePlayer(repertoire: CompiledRepertoire) {
   }, []);
 
   const updateSettings = useCallback(
-    (patch: Partial<Pick<ProgressStore, 'soundEnabled' | 'boardTheme' | 'chesscomUsername'>>) => {
+    (patch: Partial<Pick<ProgressStore, 'soundEnabled' | 'boardTheme' | 'studioEdition' | 'chesscomUsername'>>) => {
       updateStore((prev) => ({ ...prev, ...patch, settingsAt: Date.now() }));
     },
     [updateStore]

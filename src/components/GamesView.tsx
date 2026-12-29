@@ -59,7 +59,7 @@ export function GamesView({ owner, playerName, repertoire, boardTheme, openGameI
       setStatus(rest);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error && !(err instanceof TypeError) ? err.message : 'Can’t reach Offbook right now. Your games are safe.');
+      setError(err instanceof Error && !(err instanceof TypeError) ? err.message : 'Can’t reach Depth right now. Your games are safe.');
     }
   }, []);
 
@@ -176,9 +176,9 @@ export function GamesView({ owner, playerName, repertoire, boardTheme, openGameI
             }}
           >
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: '1 1 420px', minWidth: 0 }}>
-              <span className="coach-slot-label">Interactive Sample Scout · 750-Elo Profile</span>
+              <span className="coach-slot-label">DEPTH // SAMPLE SCOUT · 750-ELO PROFILE</span>
               <p className="coach-copy" style={{ maxWidth: 'none', fontSize: 14 }}>
-                This demo runs 100% in your browser. Self-host locally (<code>npm run serve</code>) to import up to 3,000 Chess.com games, run Stockfish game review, and unlock your private AI coach link.
+                This demo runs 100% in your browser. Self-host Depth locally (<code>npm run serve</code>) to import up to 3,000 Chess.com games, run Stockfish game review, and plug in your own AI coach.
               </p>
             </div>
             <div className="button-row" style={{ marginTop: 0, flexShrink: 0 }}>
@@ -384,7 +384,7 @@ function PasteGame({ owner, playerName, onAdded }: { owner: string; playerName: 
     if (!added) return setMessage('That doesn’t look like a chess game. Paste the moves or the whole PGN.');
     const sent = await sendGames(owner);
     setPgn('');
-    setMessage(sent ? `Added ${added} ${added === 1 ? 'game' : 'games'}.` : 'Saved here. It will be added when Offbook is reachable.');
+    setMessage(sent ? `Added ${added} ${added === 1 ? 'game' : 'games'}.` : 'Saved here. It will be added when Depth is reachable.');
     await onAdded();
   };
   return (

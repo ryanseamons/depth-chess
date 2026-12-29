@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { BookOpen, Compass, LayoutGrid, ScrollText, Swords, User, Volume2, VolumeX, Zap } from 'lucide-react';
-import type { AppView, BoardTheme, ScoutReport, StudioMode } from './types';
+import { BookOpen, LayoutGrid, ScrollText, Swords, User, Volume2, VolumeX, Zap } from 'lucide-react';
+import type { AppView, BoardTheme, ScoutReport, StudioEdition, StudioMode } from './types';
 import { getCompiledRepertoire } from './engine/compiler';
 import { IS_STATIC_DEMO } from './engine/demo';
 import { exportProgressJson, getDueQueue, importProgressJson } from './engine/srs';
@@ -8,6 +8,8 @@ import { sendGames } from './engine/games';
 import { setSoundMuted } from './utils/sound';
 import { AccountModal } from './components/AccountModal';
 import { Dashboard } from './components/Dashboard';
+import { DepthMark } from './components/DepthMark';
+import { EditionPicker } from './components/EditionPicker';
 import { PracticeStudio } from './components/PracticeStudio';
 import { PlayView } from './components/PlayView';
 import { GamesView } from './components/GamesView';
@@ -34,7 +36,12 @@ export function App() {
   }, [store.soundEnabled]);
 
   const dueCount = useMemo(() => getDueQueue(repertoire, store).length, [repertoire, store]);
-  const boardTheme: BoardTheme = store.boardTheme ?? 'linen';
+  const studioEdition: StudioEdition = store.studioEdition ?? 'neon-noir';
+  const boardTheme: BoardTheme = store.boardTheme ?? 'auto';
+
+  useEffect(() => {
+    document.documentElement.dataset.edition = studioEdition;
+  }, [studioEdition]);
 
   const openCourse = (
     targetOpeningId: string,
@@ -88,7 +95,7 @@ export function App() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `offbook-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `depth-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -102,46 +109,147 @@ export function App() {
 
   return (
     <div className="app-shell">
-      <nav className="nav-rail" aria-label="Main navigation">
-        <button
-          type="button"
-          className="brand-mark"
-          title="Offbook — Home"
-          aria-label="Offbook Home"
-          onClick={() => setView('dashboard')}
-        >
-          <Compass size={20} color="var(--ink)" />
-          <span className="brand-mark-heat" />
-        </button>
+      <header className="top-nav" aria-label="Main navigation">
+        <div className="top-nav-inner">
+          <button
+            type="button"
+            className="brand-lockup"
+            title="Depth — Home"
+            aria-label="Depth Home"
+            onClick={() => setView('dashboard')}
+          >
+            <DepthMark size={26} />
+            <span className="brand-wordmark">DEPTH</span>
+          </button>
 
+          <nav className="top-nav-links" aria-label="Primary sections">
+            <button
+              type="button"
+              className={`top-nav-link ${view === 'dashboard' ? 'active' : ''}`}
+              aria-label="Opening Library"
+              onClick={() => setView('dashboard')}
+            >
+              <span>Openings</span>
+              {dueCount > 0 && <span className="nav-due-pill tabular">{dueCount > 99 ? '99+' : dueCount}</span>}
+            </button>
+
+            <button
+              type="button"
+              className={`top-nav-link ${view === 'studio' && studioMode !== 'blitz' ? 'active' : ''}`}
+              aria-label="Practice Studio"
+              onClick={() => {
+                setGlobalDueSession(false);
+                if (studioMode === 'blitz') setStudioMode('learn');
+                setView('studio');
+              }}
+            >
+              <span>Practice</span>
+            </button>
+
+            <button
+              type="button"
+              className={`top-nav-link ${view === 'studio' && studioMode === 'blitz' ? 'active' : ''}`}
+              aria-label="60s Blitz"
+              onClick={() => {
+                setGlobalDueSession(false);
+                setStudioMode('blitz');
+                setView('studio');
+              }}
+            >
+              <span>60s Blitz</span>
+            </button>
+
+            <button
+              type="button"
+              className={`top-nav-link ${view === 'play' ? 'active' : ''}`}
+              aria-label="Play a bot"
+              onClick={() => setView('play')}
+            >
+              <span>Bots</span>
+            </button>
+
+            <button
+              type="button"
+              className={`top-nav-link ${view === 'games' ? 'active' : ''}`}
+              aria-label="Your games"
+              onClick={() => setView('games')}
+            >
+              <span>Your Games</span>
+            </button>
+          </nav>
+
+          <div className="top-nav-actions">
+            <EditionPicker
+              edition={studioEdition}
+              boardTheme={boardTheme}
+              onChangeEdition={(nextEdition) => updateSettings({ studioEdition: nextEdition })}
+              onChangeBoardTheme={(nextBoard) => updateSettings({ boardTheme: nextBoard })}
+            />
+
+            <button
+              type="button"
+              className="header-icon-btn desk-only"
+              title={store.soundEnabled ? 'Mute sound' : 'Unmute sound'}
+              aria-label={store.soundEnabled ? 'Mute sound' : 'Unmute sound'}
+              onClick={() => updateSettings({ soundEnabled: !store.soundEnabled })}
+            >
+              {store.soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
+            </button>
+
+            <button
+              type="button"
+              className="header-profile-btn"
+              title={user ? `${user.name} (Switch profile / Sync)` : 'Sign in or pick a player profile'}
+              aria-label="Player profile"
+              onClick={() => setAccountOpen(true)}
+            >
+              {user?.avatarUrl ? (
+                <img
+                  src={user.avatarUrl}
+                  alt=""
+                  style={{ width: 24, height: 24, borderRadius: '50%', objectFit: 'cover' }}
+                />
+              ) : user ? (
+                <span className="profile-avatar-fallback" style={{ width: 24, height: 24, fontSize: 11 }}>
+                  {user.name.slice(0, 1).toUpperCase()}
+                </span>
+              ) : (
+                <User size={16} />
+              )}
+              {user && <span className="header-profile-name">{user.name}</span>}
+              {user && syncStatus === 'synced' && <span className="sync-dot" />}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
         <button
           type="button"
           className={`rail-btn ${view === 'dashboard' ? 'active' : ''}`}
-          title="Opening Library & Mastery Map"
           aria-label="Opening Library"
           onClick={() => setView('dashboard')}
         >
-          <LayoutGrid size={20} />
+          <LayoutGrid size={19} />
           {dueCount > 0 && <span className="rail-badge">{dueCount > 99 ? '99+' : dueCount}</span>}
         </button>
 
         <button
           type="button"
           className={`rail-btn ${view === 'studio' && studioMode !== 'blitz' ? 'active' : ''}`}
-          title="Practice Studio (Outline · Learn · Drill · Spar)"
           aria-label="Practice Studio"
           onClick={() => {
             setGlobalDueSession(false);
+            if (studioMode === 'blitz') setStudioMode('learn');
             setView('studio');
           }}
         >
-          <BookOpen size={20} />
+          <BookOpen size={19} />
         </button>
 
         <button
           type="button"
           className={`rail-btn ${view === 'studio' && studioMode === 'blitz' ? 'active' : ''}`}
-          title="60s Blitz"
           aria-label="60s Blitz"
           onClick={() => {
             setGlobalDueSession(false);
@@ -149,58 +257,30 @@ export function App() {
             setView('studio');
           }}
         >
-          <Zap size={20} />
+          <Zap size={19} />
         </button>
 
         <button
           type="button"
           className={`rail-btn ${view === 'play' ? 'active' : ''}`}
-          title="Play a bot"
           aria-label="Play a bot"
           onClick={() => setView('play')}
         >
-          <Swords size={20} />
+          <Swords size={19} />
         </button>
 
         <button
           type="button"
           className={`rail-btn ${view === 'games' ? 'active' : ''}`}
-          title="Your games"
           aria-label="Your games"
           onClick={() => setView('games')}
         >
-          <ScrollText size={20} />
-        </button>
-
-        <div className="rail-spacer" />
-
-        <button
-          type="button"
-          className="rail-btn"
-          title={user ? `${user.name} (Switch profile / Sync)` : 'Sign in or pick a player profile'}
-          aria-label="Player profile"
-          onClick={() => setAccountOpen(true)}
-        >
-          {user?.avatarUrl ? (
-            <img
-              src={user.avatarUrl}
-              alt=""
-              style={{ width: 28, height: 28, borderRadius: '50%', objectFit: 'cover' }}
-            />
-          ) : user ? (
-            <span className="profile-avatar-fallback" style={{ width: 28, height: 28, fontSize: 12 }}>
-              {user.name.slice(0, 1).toUpperCase()}
-            </span>
-          ) : (
-            <User size={19} />
-          )}
-          {user && syncStatus === 'synced' && <span className="sync-dot" />}
+          <ScrollText size={19} />
         </button>
 
         <button
           type="button"
           className="rail-btn"
-          title={store.soundEnabled ? 'Mute sound' : 'Unmute sound'}
           aria-label={store.soundEnabled ? 'Mute sound' : 'Unmute sound'}
           onClick={() => updateSettings({ soundEnabled: !store.soundEnabled })}
         >

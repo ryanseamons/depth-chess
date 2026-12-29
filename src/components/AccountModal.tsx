@@ -176,7 +176,7 @@ export function AccountModal({
             <div style={{ fontSize: 13, color: 'var(--ink-2)', marginTop: 2, display: 'flex', alignItems: 'center', gap: 6 }}>
               <Cloud size={13} color={syncStatus === 'synced' ? 'var(--good)' : 'var(--ink-3)'} />
               {syncStatus === 'offline'
-                ? 'Saved in this browser. It will sync when Offbook is reachable.'
+                ? 'Saved in this browser. It will sync when Depth is reachable.'
                 : user
                   ? 'Everything you do is saved automatically'
                   : 'Pick your name and everything you do is saved'}

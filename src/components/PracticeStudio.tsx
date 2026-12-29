@@ -1684,10 +1684,11 @@ export function PracticeStudio({
           </div>
 
           <div className="board-controls-group">
-            {/* 4 Refined Board Themes: Warm Linen & Sage (default), Walnut, Classic Green, Quiet Slate */}
+            {/* Board Surface Picker: Match Studio Edition (default) + 4 Classic Playing Surfaces */}
             <div className="theme-swatches desk-only" role="group" aria-label="Board theme">
               {(
                 [
+                  ['auto', 'Match Studio Edition', 'linear-gradient(135deg, var(--sq-light) 50%, var(--sq-dark) 50%)'],
                   ['linen', 'Warm Linen & Sage', 'linear-gradient(135deg, #efeae0 50%, #7d927d 50%)'],
                   ['walnut', 'Warm Walnut', 'linear-gradient(135deg, #ede2cf 50%, #9e7b59 50%)'],
                   ['green', 'Tournament Green', 'linear-gradient(135deg, #ebecd0 50%, #739552 50%)'],
@@ -1911,7 +1912,7 @@ export function PracticeStudio({
                 {/* Active Coach Prompt / Trap Demo / Inspected Past Move */}
                 {trapPlayback?.active ? (
                   <div className="coach-card feedback-bad">
-                    <span className="coach-slot-label" style={{ color: '#ff8ea1' }}>
+                    <span className="coach-slot-label" style={{ color: 'var(--bad-ink)' }}>
                       <AlertTriangle size={14} />
                       Trap Consequence Demo
                     </span>

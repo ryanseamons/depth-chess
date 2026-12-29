@@ -113,7 +113,8 @@ export function seedDemoStore(repertoire: CompiledRepertoire, now = Date.now()):
   };
   store.blitzHighScore = 140;
   store.bots = { pip: { games: 1, wins: 1 } };
-  store.boardTheme = 'linen';
+  store.studioEdition = 'neon-noir';
+  store.boardTheme = 'auto';
   store.settingsAt = now;
   return store;
 }

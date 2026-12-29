@@ -44,7 +44,7 @@ export function ScoutView({ report, boardTheme, onJumpToFix, onOpenGame }: Scout
           {report.biggestLeak && (
             <section className="leak-banner">
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <span className="coach-slot-label" style={{ color: '#ff8ea1' }}>
+                <span className="coach-slot-label" style={{ color: 'var(--bad-ink)' }}>
                   <AlertTriangle size={14} />
                   The opening to work on
                 </span>
@@ -203,7 +203,7 @@ export function ScoutView({ report, boardTheme, onJumpToFix, onOpenGame }: Scout
               {activeDeviation ? (
                 <div className="coach-card" style={{ minHeight: 0 }}>
                   <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 13 }}>
-                    <span style={{ color: '#ff8ea1', fontWeight: 600 }}>
+                    <span style={{ color: 'var(--bad-ink)', fontWeight: 600 }}>
                       Dashed red: played {activeDeviation.playedSan} (move {Math.ceil(activeDeviation.ply / 2)})
                     </span>
                     <span style={{ color: 'var(--accent)', fontWeight: 600 }}>
