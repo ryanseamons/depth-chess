@@ -1709,18 +1709,9 @@ export function PracticeStudio({
 
             <select
               aria-label="Switch opening"
-              className="desk-only"
+              className="desk-only opening-select"
               value={opening.id}
               onChange={(e) => onSelectOpening(e.target.value)}
-              style={{
-                height: 32,
-                background: 'var(--surface-1)',
-                color: 'var(--ink)',
-                border: '1px solid var(--line)',
-                borderRadius: 'var(--radius-sm)',
-                padding: '0 8px',
-                fontSize: 13,
-              }}
             >
               <optgroup label="White">
                 {repertoire.openings

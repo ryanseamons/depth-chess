@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Download, Flame, Lock, Play, Swords, Upload, Zap } from 'lucide-react';
 import type { BoardTheme, CompiledOpening, CompiledRepertoire, ProgressStore, StudioMode } from '../types';
+import { IS_STATIC_DEMO } from '../engine/demo';
 import { getDueQueue, getNextStep, getOpeningHeat, getStreakInfo, getVariationHeat } from '../engine/srs';
 import { MiniBoard } from './MiniBoard';
 import { HEAT_LABELS, HeatLegend } from './HeatBadge';
@@ -141,7 +142,9 @@ export function Dashboard({
         <MiniBoard fen={heroOpening.signatureFen} orientation={heroOpening.side} size={112} theme={boardTheme} />
 
         <div>
-          <div className="today-hero-kicker">Today’s session</div>
+          <div className="today-hero-kicker">
+            {IS_STATIC_DEMO ? 'Interactive Demo · Runs 100% in your browser' : 'Today’s session'}
+          </div>
           {dueCount > 0 ? (
             <>
               <h1 className="dash-headline tabular">

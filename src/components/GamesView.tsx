@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bot as BotIcon, RefreshCw } from 'lucide-react';
 import type { BoardTheme, CompiledRepertoire, ScoutReport, StudioMode } from '../types';
 import { analyzePgns } from '../engine/chesscom';
+import { IS_STATIC_DEMO, buildDemoScoutReport } from '../engine/demo';
 import { botById } from '../engine/bots';
 import {
   type FinishedGame, type GamesStatus, type ListedGame, type Outcome, connectChesscom, fetchGames, fetchGamesStatus, queueGame, sendGames,
@@ -47,7 +48,9 @@ export function GamesView({ owner, playerName, repertoire, boardTheme, openGameI
   const [shown, setShown] = useState(PAGE);
   const [openId, setOpenId] = useState<string | null>(null);
   const [changing, setChanging] = useState(false);
+  const [showSampleScout, setShowSampleScout] = useState(IS_STATIC_DEMO);
   const scroll = useRef(0);
+  const sampleReport = useMemo(() => buildDemoScoutReport(repertoire), [repertoire]);
 
   const load = useCallback(async () => {
     try {
@@ -159,7 +162,33 @@ export function GamesView({ owner, playerName, repertoire, boardTheme, openGameI
         )}
       </div>
 
-      {!owner ? (
+      {IS_STATIC_DEMO ? (
+        <>
+          <div
+            className="coach-card"
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 16,
+              padding: '14px 18px',
+            }}
+          >
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: '1 1 420px', minWidth: 0 }}>
+              <span className="coach-slot-label">Interactive Sample Scout · 750-Elo Profile</span>
+              <p className="coach-copy" style={{ maxWidth: 'none', fontSize: 14 }}>
+                This demo runs 100% in your browser. Self-host locally (<code>npm run serve</code>) to import up to 3,000 Chess.com games, run Stockfish game review, and unlock your private AI coach link.
+              </p>
+            </div>
+            <div className="button-row" style={{ marginTop: 0, flexShrink: 0 }}>
+              <button type="button" className="btn-secondary" onClick={onPlay}><BotIcon size={16} />Play a bot</button>
+              <a className="btn-ghost" href="https://github.com/ryanseamons/offbook" target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}>Self-host on GitHub ↗</a>
+            </div>
+          </div>
+          <ScoutView report={sampleReport} boardTheme={boardTheme} onJumpToFix={onPractice} />
+        </>
+      ) : !owner ? (
         <div className="coach-card">
           <p className="coach-copy">Pick your name first, so your games are saved for you.</p>
           <div className="button-row"><button type="button" className="btn-primary" onClick={onNeedName}>Pick my name</button></div>
@@ -212,8 +241,11 @@ export function GamesView({ owner, playerName, repertoire, boardTheme, openGameI
           )}
           {tab === 'games' && games?.length === 0 && !status?.chesscom.running && (
             <div className="coach-card">
-              <p className="coach-copy">No games yet. Add your Chess.com name above, or play a bot.</p>
-              <div className="button-row"><button type="button" className="btn-secondary" onClick={onPlay}><BotIcon size={16} />Play a bot</button></div>
+              <p className="coach-copy">No games yet. Add your Chess.com name above, play a bot, or preview a sample 750-Elo scouting report.</p>
+              <div className="button-row">
+                <button type="button" className="btn-secondary" onClick={onPlay}><BotIcon size={16} />Play a bot</button>
+                <button type="button" className="btn-ghost" onClick={() => { setShowSampleScout(true); setTab('openings'); }}>Preview sample scout</button>
+              </div>
             </div>
           )}
           {tab === 'games' && games && <PasteGame owner={owner} playerName={playerName} onAdded={load} />}
@@ -224,8 +256,15 @@ export function GamesView({ owner, playerName, repertoire, boardTheme, openGameI
                 const g = games?.find((x) => x.url === url);
                 if (g) show(g.id);
               }} />
+            ) : showSampleScout ? (
+              <ScoutView report={sampleReport} boardTheme={boardTheme} onJumpToFix={onPractice} onOpenGame={() => {}} />
             ) : (
-              <p className="page-sub">Add your Chess.com name to see how your real games compare with the openings you’re learning.</p>
+              <div className="coach-card">
+                <p className="coach-copy">Add your Chess.com name to see how your real games compare with the openings you’re learning.</p>
+                <div className="button-row">
+                  <button type="button" className="btn-secondary" onClick={() => setShowSampleScout(true)}>Preview sample 750-Elo report</button>
+                </div>
+              </div>
             ))}
           {tab === 'standing' && <StandingPanel refresh={seen} />}
           {tab === 'coach' && <AgentPanel owner={owner} name={playerName ?? 'me'} gameCount={status?.count ?? 0} waiting={status?.waiting ?? 0} />}

@@ -3,6 +3,7 @@ import { Chess } from 'chess.js';
 import { Check, Flag, Lightbulb, RotateCcw, Swords, Undo2 } from 'lucide-react';
 import type { BoardArrow, BoardTheme, Color, CompiledRepertoire, ProgressStore, Square } from '../types';
 import { BOTS, type Bot, botById, chooseBotMove } from '../engine/bots';
+import { IS_STATIC_DEMO } from '../engine/demo';
 import { browserEngine } from '../engine/stockfish';
 import {
   type FinishedGame, type GameInProgress, type Outcome, loadGameInProgress, queueGame, saveGameInProgress,
@@ -43,10 +44,26 @@ const DRAW_WHY: Record<string, string> = {
   '50move': 'Fifty moves went by without a capture or a pawn move.',
 };
 
+const BOT_META: Record<string, { piece: string; rating: string; style: string }> = {
+  pip: { piece: 'wP', rating: '~450', style: 'Beginner' },
+  queenie: { piece: 'wQ', rating: '~600', style: 'Early Queen' },
+  gus: { piece: 'wN', rating: '~750', style: 'Captures' },
+  lonnie: { piece: 'wB', rating: '~900', style: 'London System' },
+  rosa: { piece: 'wR', rating: '~1050', style: 'Gambits' },
+  dex: { piece: 'bN', rating: '~1250', style: 'Tactical' },
+  nora: { piece: 'bQ', rating: '~1500', style: 'Solid' },
+  stockfish: { piece: 'bK', rating: '2800+', style: 'Max Engine' },
+};
+
 export function BotFace({ bot, size = 44 }: { bot: Bot; size?: number }) {
+  const meta = BOT_META[bot.id];
   return (
     <span className="bot-face" style={{ background: bot.color, width: size, height: size, fontSize: size * 0.42 }} aria-hidden="true">
-      {bot.name[0]}
+      {meta ? (
+        <img src={`/pieces/${meta.piece}.svg`} alt="" className="bot-face-piece" draggable={false} />
+      ) : (
+        bot.name[0]
+      )}
     </span>
   );
 }
@@ -215,23 +232,35 @@ export function PlayView({ owner, playerName, repertoire, store, boardTheme, onU
         <div className="bot-grid">
           {BOTS.map((b) => {
             const tally = store.bots?.[b.id];
+            const meta = BOT_META[b.id];
             return (
               <button key={b.id} type="button" className={`bot-card ${b.id === nextUp.id ? 'next' : ''}`} onClick={() => start(b)}>
                 <BotFace bot={b} />
                 <span className="bot-card-text">
                   <span className="bot-card-name">
                     {b.name}
+                    {meta && <span className="bot-rating-pill">{meta.rating}</span>}
                     {tally?.wins ? <span className="beaten"><Check size={13} /> Beaten</span> : b.id === nextUp.id ? <span className="starter-tag">Next</span> : null}
                   </span>
                   <span className="bot-card-tag">{b.tagline}</span>
                   <span className="bot-card-meta">
                     Level {b.level}
-                    {tally?.games ? ` · ${tally.wins} ${tally.wins === 1 ? 'win' : 'wins'} in ${tally.games} ${tally.games === 1 ? 'game' : 'games'}` : ''}
+                    {meta ? ` · ${meta.style}` : ''}
+                    {tally?.games ? ` · ${tally.wins} ${tally.wins === 1 ? 'win' : 'wins'} in ${tally.games}` : ''}
                   </span>
                 </span>
               </button>
             );
           })}
+        </div>
+        <div className="bot-ladder-foot">
+          <span className="tabular">
+            <strong style={{ color: 'var(--ink)' }}>
+              {BOTS.filter((b) => store.bots?.[b.id]?.wins).length} of {BOTS.length}
+            </strong>{' '}
+            opponents beaten without hints
+          </span>
+          <span>Powered by local Stockfish 17.1 WASM right in your browser · win clean to unlock the next badge</span>
         </div>
       </div>
     );
@@ -294,8 +323,10 @@ export function PlayView({ owner, playerName, repertoire, store, boardTheme, onU
                     : 'Look back at it to find the move that turned the game.'}
               </p>
               <div className="button-row">
-                <button type="button" className="btn-primary" onClick={() => onReview(`bot:${game.id}`)}>See what happened</button>
-                <button type="button" className="btn-secondary" onClick={() => start(bot, game.color === 'w' ? 'b' : 'w')}><RotateCcw size={15} />Play again</button>
+                {!IS_STATIC_DEMO && (
+                  <button type="button" className="btn-primary" onClick={() => onReview(`bot:${game.id}`)}>See what happened</button>
+                )}
+                <button type="button" className={IS_STATIC_DEMO ? 'btn-primary' : 'btn-secondary'} onClick={() => start(bot, game.color === 'w' ? 'b' : 'w')}><RotateCcw size={15} />Play again</button>
                 {result.outcome === 'win' && nextBot && (
                   <button type="button" className="btn-secondary" onClick={() => start(nextBot)}><Swords size={15} />Play {nextBot.name}</button>
                 )}

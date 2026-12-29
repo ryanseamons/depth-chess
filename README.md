@@ -1,57 +1,93 @@
 # Offbook
 
-A chess opening trainer built for 600–800 Elo players who want to understand *why* opening moves work instead of memorizing lines blind.
+A self-hosted chess opening trainer and bot ladder built for developing players (around 600 to 1200 Elo) who want to learn why opening moves work instead of memorizing lines blind.
 
-## What’s inside
+I built this after looking at paid opening trainers. Everything runs locally on your own machine or as a static browser demo with Stockfish 17.1 WASM built in.
 
-- **8 openings, 30 variations, about 135 student positions** (4 White: Italian Game, London System, Alapin Sicilian, Caro-Kann Exchange; 4 Black: Open Game Survival [Early Queen & Scholar’s Mate], Two Knights Defense [Fried Liver counter], Queen’s Pawn Defense [QGD & Anti-London], Sicilian Defense [Bowdler punishment]). Every move, alternative, arrow, and trap demo is verified against `chess.js`.
-- **Visual Variation Outline** — Shared opening trunk with branches where the opponent chooses, plain-English **Why?** + **Watch out!** notes, clickable square highlights (`f7`, `c4`, `Na5`) that pulse on the board, 120ms hover board previews, and heat-colored connectors.
-- **4 Learning Loops on one locked board**:
-  - **Learn**: Guided arrows + live **Trap Consequence Demos** → unaided memory replay → **“What now?” Middlegame Plan** quiz.
-  - **Drill**: Position-keyed FSRS spaced repetition (no duplicate trunk drills), threat-arrow mistake coaching, zero-penalty nudges on sound non-book moves, and **Idea Checks** (~1 in 4 reps asks you to tap the square being attacked/defended).
-  - **60s Blitz**: Rapid-fire combo recall with a thermal glow climbing around the board at 3, 6, 10, and 15 in a row.
-  - **Spar**: A casual opponent who sometimes leaves the book, with hidden line names, **“Which line is this?”** checks, and Stockfish judging your moves once the book ends.
-- **Play** — Eight bots, from Pip (level 1) to full Stockfish, each with their own openings and habits. Hints, takebacks, and games that survive a reload.
-- **Your games** — Enter a Chess.com username and every finished game comes in, along with bot games and pasted ones. Stockfish checks the newest 100 (and any other you open) and shows where your winning chances moved, where you left your book, and which mistakes repeat.
-- **AI coach** — A private read-only link that a player’s own AI agent can read to assess their chess. See `server/chess/agent.mjs`.
-- **Saving** — Always on. Progress is kept in the browser and merged with the server, so an offline device or an old tab can’t erase anything.
+![Offbook dashboard showing thermal mastery heat across 8 openings](docs/shots/dashboard.png)
 
-## Run locally (with SQLite database + Tailscale sync)
+## What is inside
+
+- **8 openings, 30 variations, 136 student positions** (verified against `chess.js` and checked with Stockfish):
+  - **White:** Italian Game, London System, Alapin Sicilian, Caro-Kann Exchange.
+  - **Black:** Open Game Survival (Early Queen and Scholar's Mate counters), Two Knights Defense (Fried Liver counter), Queen's Pawn Defense (QGD and Anti-London), Sicilian Defense (Bowdler counter).
+- **Walkthrough, solo practice, and guides:** Step-by-step arrows, plain-English explanations with clickable square highlights (`f7`, `c4`, `Na5`), live trap demos, variation outlines, and curated YouTube lessons for each opening.
+- **Spaced repetition and drills:** Position-keyed FSRS reviews (shared trunk moves are never drilled twice), threat-arrow mistake coaching, 185 square-tap Idea Checks, a 60-second Blitz mode, and Spar (an opponent that sometimes leaves the book, with Stockfish judging your replies).
+- **8 bots in the browser:** Pip (~450) through full Stockfish (2800+), powered by local Stockfish 17.1 WASM. Hints, takebacks, and games that survive a page reload.
+- **Your games and AI coach (self-hosted):** Enter a Chess.com username to import up to about 3,000 finished games alongside your bot games. Local Stockfish reviews the newest 100 (plus any older game you open), maps where you left your book, and gives you a read-only link an AI agent can read to assess your play.
+
+| Interactive Walkthrough | 8 Browser Bots (Stockfish WASM) |
+| --- | --- |
+| ![Guided walkthrough with move arrows and explanations](docs/shots/walkthrough.png) | ![Bot ladder from Pip to Stockfish](docs/shots/bots.png) |
+
+| Opening Scout & Departure Board | Mobile Practice View |
+| --- | --- |
+| ![Sample opening scout showing where games left the book](docs/shots/scout.png) | <img src="docs/shots/mobile-practice.png" alt="Mobile walkthrough layout" width="260" /> |
+
+## Run locally (full self-hosted version)
+
+Requires **Node.js 22.13+** (uses Node's built-in `node:sqlite`, so there is no native database compilation).
 
 ```sh
+git clone https://github.com/ryanseamons/offbook.git
+cd offbook
 npm install
-brew install stockfish      # for game analysis; everything else works without it
 npm run build
 HOST=127.0.0.1 PORT=5175 npm run serve
 ```
 
-Open `http://127.0.0.1:5175`, or expose it over Tailscale HTTPS so anyone on your tailnet gets automatic Tailscale identity + synced SQLite profiles (`data/offbook.db`):
+Open `http://127.0.0.1:5175`. Progress and games are stored in `data/offbook.db`.
+
+### Optional: Server-side Stockfish for Chess.com game review
+
+Browser bots and Spar work out of the box using the bundled Stockfish WASM engine. To analyze imported Chess.com games on the server, install native Stockfish:
+
+- **macOS:** `brew install stockfish`
+- **Ubuntu / Debian:** `sudo apt install stockfish`
+- **Windows:** install [Stockfish](https://stockfishchess.org/download/) and add it to your `PATH` (or set `STOCKFISH_PATH`)
+
+### Share on your home network or Tailscale
+
+To let family members connect from another computer on your home Wi-Fi:
 
 ```sh
-/Applications/Tailscale.app/Contents/MacOS/Tailscale serve --bg --https=5175 http://127.0.0.1:5175
+HOST=0.0.0.0 PORT=5175 npm run serve
 ```
 
-### Optional: Enable Google Sign-In
-
-Create `.env` in this folder with a Google OAuth Web Client ID whose Authorized JavaScript Origins include `https://<your-host>.ts.net:5175`:
-
-```env
-GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
-```
-
-Restart `npm run serve` and the **Sign in with Google** button appears automatically in the Player Profiles modal.
-
-### A second copy with its own players
-
-Run the same server with its own data folder: `OFFBOOK_DATA_DIR=/path/to/data PORT=5176 npm run serve`.
-
-## Checks
+Or expose it privately over Tailscale HTTPS (Tailscale headers are detected automatically so each tailnet member gets their own synced profile):
 
 ```sh
-npm run verify:repertoire   # every line is legal and complete
-npm run verify:engine       # Stockfish agrees with every move we teach (about a minute)
-npm run verify:bots         # each bot beats the one below it (a few minutes)
-npm run build               # also updates the running site, which serves dist/
+tailscale serve --bg --https=5175 http://127.0.0.1:5175
 ```
 
-See [ASSETS.md](./ASSETS.md) for sound and piece licences.
+> **Hosting note:** Offbook is designed for localhost, home Wi-Fi, or a private Tailscale network. Profile switching relies on picking a name (or optional Google Sign-In via `GOOGLE_CLIENT_ID` in `.env`), not multi-tenant public authentication. Do not expose `npm run serve` directly to the open internet.
+
+To run a second isolated instance with its own database:
+
+```sh
+OFFBOOK_DATA_DIR=/path/to/data PORT=5176 npm run serve
+```
+
+## Build and host the static browser demo
+
+You can build a zero-backend static demo that runs entirely in the browser (openings, walkthroughs, drill, 60s Blitz, Spar, all 8 Stockfish WASM bots, and a sample 750-Elo Opening Scout; progress saves to `localStorage`):
+
+```sh
+npm run build:demo
+npm run preview:demo
+```
+
+The static output is written to `dist-demo/`. A `vercel.json` is included, or you can upload `dist-demo/` directly to Cloudflare Pages, Netlify, or any static host.
+
+## Development and checks
+
+```sh
+npm run dev                 # Vite dev server (proxies /api to 127.0.0.1:5175)
+npm run verify:repertoire   # Checks every line, arrow, and trap demo against chess.js
+npm run verify:engine       # Checks every taught move against Stockfish (~1 min)
+npm run verify:bots         # Plays the 8 bots against each other to check strength order
+```
+
+## Licence
+
+Licensed under **GNU GPL v3.0** ([LICENSE](./LICENSE)) to match the bundled Stockfish 17.1 WASM engine. See [ASSETS.md](./ASSETS.md) for chess piece and sound credits.

@@ -8,7 +8,7 @@ interface ScoutViewProps {
   report: ScoutReport;
   boardTheme: BoardTheme;
   onJumpToFix: (openingId: string, variationId: string | undefined, mode: StudioMode) => void;
-  onOpenGame: (url: string) => void;
+  onOpenGame?: (url: string) => void;
 }
 
 /** Real games against the openings being learned: where each one left the book. */
@@ -184,7 +184,7 @@ export function ScoutView({ report, boardTheme, onJumpToFix, onOpenGame }: Scout
                     {selectedGame ? `${selectedGame.openingName} vs ${selectedGame.opponent}` : 'Select a game'}
                   </div>
                 </div>
-                {selectedGame?.url && (
+                {selectedGame?.url && onOpenGame && (
                   <button type="button" className="btn-ghost" onClick={() => onOpenGame(selectedGame.url)}>See the game</button>
                 )}
               </div>

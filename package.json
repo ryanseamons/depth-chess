@@ -1,14 +1,19 @@
 {
   "name": "offbook",
   "version": "1.0.0",
-  "private": true,
+  "license": "GPL-3.0-only",
   "type": "module",
-  "description": "Chess opening trainer with visual outlines, thermal mastery heat, spaced repetition, and Chess.com scouting.",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "description": "Chess opening trainer with interactive walkthroughs, thermal spaced repetition, Stockfish-backed bots, and Chess.com game review.",
   "scripts": {
     "dev": "vite --port 5175",
     "build": "tsc -b && vite build",
+    "build:demo": "VITE_STATIC_DEMO=1 tsc -b && VITE_STATIC_DEMO=1 vite build --outDir dist-demo",
     "serve": "node server/index.mjs",
     "preview": "vite preview --port 5175",
+    "preview:demo": "vite preview --outDir dist-demo --port 5176",
     "verify:repertoire": "node --import tsx scripts/verify-repertoire.ts",
     "verify:engine": "node --import tsx scripts/verify-engine.ts",
     "verify:bots": "node --import tsx scripts/bot-ladder.ts"

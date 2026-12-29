@@ -1,7 +1,7 @@
 # Assets & Licences
 
 ## Sound Effects (`public/sounds/`)
-Source: Kenney "Impact Sounds" pack (`~/Assets/kenney/audio/impact-sounds`), Licence: CC0 1.0 Universal (Public Domain).
+Source: Kenney "Impact Sounds" pack (https://kenney.nl/assets/impact-sounds), Licence: CC0 1.0 Universal (Public Domain).
 - `move.mp3` — from `impactWood_light_002.ogg`
 - `capture.mp3` — from `impactWood_heavy_001.ogg`
 - `correct.mp3` — from `impactPlank_medium_001.ogg`

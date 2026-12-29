@@ -1,4 +1,5 @@
 import type { ProgressStore } from '../types';
+import { IS_STATIC_DEMO } from './demo';
 
 export interface AuthUser {
   id: string;
@@ -37,12 +38,22 @@ export interface AuthActionResponse {
 }
 
 export async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
+  if (IS_STATIC_DEMO) {
+    throw new Error('Static demo mode');
+  }
   const res = await fetch(url, {
     credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
     ...init,
   });
-  const data = await res.json().catch(() => ({}));
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    throw new Error('Server unavailable');
+  }
+  const data = await res.json().catch(() => null);
+  if (!data || typeof data !== 'object') {
+    throw new Error('Invalid JSON response');
+  }
   if (!res.ok) {
     throw new Error(typeof data.error === 'string' ? data.error : `Request failed (${res.status})`);
   }
@@ -50,6 +61,7 @@ export async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> 
 }
 
 export async function fetchAuthMe(): Promise<AuthMeResponse | null> {
+  if (IS_STATIC_DEMO) return null;
   try {
     return await jsonFetch<AuthMeResponse>('/api/auth/me');
   } catch {
@@ -93,6 +105,7 @@ export async function pushProgressToServer(
   progress: ProgressStore,
   userId: string
 ): Promise<{ progress: ProgressStore; updatedAt: number } | null> {
+  if (IS_STATIC_DEMO) return null;
   try {
     return await jsonFetch<{ ok: boolean; progress: ProgressStore; updatedAt: number }>(
       '/api/progress',

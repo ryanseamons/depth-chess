@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BookOpen, Compass, LayoutGrid, ScrollText, Swords, User, Volume2, VolumeX, Zap } from 'lucide-react';
 import type { AppView, BoardTheme, ScoutReport, StudioMode } from './types';
 import { getCompiledRepertoire } from './engine/compiler';
+import { IS_STATIC_DEMO } from './engine/demo';
 import { exportProgressJson, getDueQueue, importProgressJson } from './engine/srs';
 import { sendGames } from './engine/games';
 import { setSoundMuted } from './utils/sound';
@@ -21,12 +22,12 @@ export function App() {
   const [learnStagePref, setLearnStagePref] = useState<'guided' | 'recall'>('guided');
   const [globalDueSession, setGlobalDueSession] = useState(false);
 
-  const player = usePlayer();
+  const player = usePlayer(repertoire);
   const { store, user, updateStore, updateSettings, syncStatus } = player;
   const [accountOpen, setAccountOpen] = useState(false);
   const [welcomed, setWelcomed] = useState(false);
-  // First visit on this computer: ask for a name before anything else.
-  const welcome = player.ready && !user && !welcomed && syncStatus !== 'offline';
+  // First visit on a self-hosted server: ask for a name. Static demos open straight to the board.
+  const welcome = !IS_STATIC_DEMO && player.ready && !user && !welcomed && syncStatus !== 'offline';
 
   useEffect(() => {
     setSoundMuted(!store.soundEnabled);

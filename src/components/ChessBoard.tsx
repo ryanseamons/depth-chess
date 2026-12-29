@@ -96,10 +96,10 @@ function buildArrowGeometry(from: Square, to: Square, orientation: Color, latera
   const absDy = Math.abs(b.row - a.row);
   const isKnight = (absDx === 1 && absDy === 2) || (absDx === 2 && absDy === 1);
 
-  const headLength = isIdea ? 19 : 23;
+  const headLength = isIdea ? 18 : 22;
   const headWidth = isIdea ? 13 : 17;
-  const trimStart = 18;
-  const trimEnd = isIdea ? 24 : 22;
+  const trimStart = 12;
+  const trimEnd = isIdea ? 20 : 15;
 
   if (isKnight) {
     // Smooth rounded quadratic-bezier elbow instead of a harsh 90-degree pipe corner

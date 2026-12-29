@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ProgressStore } from '../types';
+import type { CompiledRepertoire, ProgressStore } from '../types';
 import { mergeStores } from '../../shared/merge.mjs';
+import { IS_STATIC_DEMO, seedDemoStore } from '../engine/demo';
 import {
   clearGuestProgress, createEmptyStore, hasProgress, lastPlayer, loadProgress, rememberPlayer, saveProgress,
 } from '../engine/srs';
@@ -15,10 +16,16 @@ export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'offline';
  * Who is playing, and their progress. The browser always saves; the server merges.
  * Owner and store live in one state value so one player's work can't land in another's slot.
  */
-export function usePlayer() {
+export function usePlayer(repertoire: CompiledRepertoire) {
   const [session, setSession] = useState<{ owner: string | null; store: ProgressStore }>(() => {
-    const owner = lastPlayer();
-    return { owner, store: loadProgress(owner) };
+    const owner = IS_STATIC_DEMO ? null : lastPlayer();
+    const loaded = loadProgress(owner);
+    if (IS_STATIC_DEMO && !hasProgress(loaded)) {
+      const seeded = seedDemoStore(repertoire);
+      saveProgress(null, seeded);
+      return { owner: null, store: seeded };
+    }
+    return { owner, store: loaded };
   });
   const [user, setUser] = useState<AuthUser | null>(null);
   const [profiles, setProfiles] = useState<ProfileSummary[]>([]);
@@ -107,6 +114,7 @@ export function usePlayer() {
 
   // Coming back to the tab, or back online: swap news with the server.
   useEffect(() => {
+    if (IS_STATIC_DEMO) return;
     const wake = () => {
       if (document.visibilityState !== 'visible') return;
       if (user) {
