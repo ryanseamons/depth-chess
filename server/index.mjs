@@ -2,6 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -13,6 +14,7 @@ const DB_PATH = path.join(DATA_DIR, 'offbook.db');
 
 // This file may be started through a symlink (a second family copy does that), so load the rest from its real folder.
 const CODE_DIR = path.dirname(fs.realpathSync(fileURLToPath(import.meta.url)));
+const CODE_ROOT = path.resolve(CODE_DIR, '..');
 const load = (file) => import(pathToFileURL(path.join(CODE_DIR, file)).href);
 const { mergeStores } = await load('../shared/merge.mjs');
 const { createTables, addGame, gameFromPage, Importer } = await load('./chess/store.mjs');
@@ -623,6 +625,110 @@ async function handleGames(req, res, { pathname }, user) {
 }
 const NO_LABEL = new Set(['unclear', null]);
 
+// Public LAN onboarding guide for a player's own AI agent (code download + coaching instructions).
+function serveForAgent(req, res) {
+  const base = originOf(req);
+  const body = `# Offbook — Guide for Your AI Chess Coach
+
+You are helping a player (using Offbook on the local network at ${base}) inspect the Offbook codebase and coach them at chess.
+
+## 1. Download the Offbook codebase (clean source only, no private DB or secrets)
+
+Fastest on the local network (works on Windows/PowerShell, macOS, or Linux with zero GitHub auth needed):
+
+\`\`\`bash
+# ZIP (PowerShell or macOS/Linux)
+curl -fsSL ${base}/offbook-source.zip -o offbook.zip
+# Windows PowerShell: Expand-Archive offbook.zip -DestinationPath offbook
+# macOS / Linux:      unzip -q offbook.zip -d offbook
+
+# Or tar.gz
+curl -fsSL ${base}/offbook-source.tar.gz -o offbook.tar.gz && mkdir -p offbook && tar -xzf offbook.tar.gz -C offbook
+\`\`\`
+
+Or clone from the private GitHub repo (if invited as a collaborator):
+
+\`\`\`bash
+git clone https://github.com/ryanseamons/offbook.git
+\`\`\`
+
+Key files once downloaded:
+- \`src/data/repertoire.ts\` — 8 openings, 30 variations, 135 student decision cards, traps, and middlegame plans
+- \`src/data/guides.ts\` — opening guides, benefits, gambit counters, and curated YouTube lessons
+- \`src/engine/srs.ts\` — FSRS spaced repetition and thermal mastery heat
+- \`server/chess/\` — Stockfish game analysis, mistake tagger, bots, and read-only agent data API
+- Run checks locally: \`npm install && npm run verify:repertoire && npm run build\`
+
+## 2. Get the player's actual games, Stockfish analysis, and practice progress
+
+To coach them on their real games (read-only — you cannot modify their data):
+1. Ask them to open ${base} in their browser, pick their name (e.g. Alex), and open **Your games**.
+2. Have them enter their **Chess.com username** (pulls finished games and runs Stockfish automatically) or play a few games under **Play** (8 bots from Pip to Stockfish).
+3. Have them open **Your games → AI coach**, click **Copy for my agent**, and paste that private \`${base}/agent/<token>\` link here (or upload the downloaded \`*-chess.json\` file if you cannot fetch LAN URLs).
+
+Once they give you their private \`/agent/<token>\` link, read it first with \`curl\`, then pull:
+- \`/moments.json\` — their 40 costliest moves with Stockfish's better move and punishment
+- \`/games.json\` and at least 5 full games via \`/games/<GAME_ID>.json\` (especially recent losses)
+- \`/progress.json\` — their opening practice heat and slips in Offbook
+
+## 3. How to coach them well
+
+1. **Order your coaching clearly:** where they are right now → what they already do well → the 1 or 2 habits costing them the most games (citing exact game and move numbers from the data) → a simple 1-week plan.
+2. **Keep it plain, concrete, and encouraging** (built for developing players around 600–800 Elo). Explain chess terms the first time you use them. Avoid dumping 15-move engine lines.
+3. **Never invent moves or evaluations** — verify every line you mention against the Stockfish data from their games or \`src/data/repertoire.ts\`.
+4. **Point them to exact Offbook drills:** Practice (Walk through with me / By myself), Drill, Spar, the 8 bots in Play, or replaying turning points in Your games.
+5. **Fair play:** never give move help on an active game against a human.
+`;
+  res.writeHead(200, {
+    'Content-Type': 'text/markdown; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Robots-Tag': 'noindex',
+  });
+  res.end(req.method === 'HEAD' ? undefined : body);
+}
+
+// Streams a clean git archive of HEAD (guaranteed to exclude data/, .env, node_modules/).
+function serveSourceArchive(req, res, format) {
+  const isZip = format === 'zip';
+  const args = isZip ? ['archive', '--format=zip', 'HEAD'] : ['archive', '--format=tar.gz', 'HEAD'];
+  const filename = isZip ? 'offbook-source.zip' : 'offbook-source.tar.gz';
+  const contentType = isZip ? 'application/zip' : 'application/gzip';
+
+  if (req.method === 'HEAD') {
+    res.writeHead(200, {
+      'Content-Type': contentType,
+      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Cache-Control': 'no-store',
+    });
+    res.end();
+    return;
+  }
+
+  const child = spawn('git', args, { cwd: CODE_ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+  let headersSent = false;
+  let errOut = '';
+
+  child.stderr.on('data', (d) => { errOut += d.toString(); });
+  child.stdout.once('data', (firstChunk) => {
+    headersSent = true;
+    res.writeHead(200, {
+      'Content-Type': contentType,
+      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Cache-Control': 'no-store',
+    });
+    res.write(firstChunk);
+    child.stdout.pipe(res);
+  });
+  child.on('error', (err) => {
+    if (!headersSent) sendJson(res, 500, { error: `Archive failed: ${err.message}` });
+  });
+  child.on('close', (code) => {
+    if (code !== 0 && !headersSent) {
+      sendJson(res, 500, { error: errOut.trim() || 'Could not build source archive.' });
+    }
+  });
+}
+
 // The private page someone hands to their own AI agent. The long random token is the key.
 function serveAgent(req, res, urlObj) {
   const [, , token = '', ...rest] = urlObj.pathname.replace(/\/$/, '').split('/');
@@ -665,6 +771,9 @@ async function handleRequest(req, res) {
       res.end('Method Not Allowed');
       return;
     }
+    if (urlObj.pathname === '/for-agent' || urlObj.pathname === '/for-agent/') return serveForAgent(req, res);
+    if (urlObj.pathname === '/offbook-source.zip') return serveSourceArchive(req, res, 'zip');
+    if (urlObj.pathname === '/offbook-source.tar.gz') return serveSourceArchive(req, res, 'tar.gz');
     if (urlObj.pathname.startsWith('/agent/')) return serveAgent(req, res, urlObj);
     serveStatic(req, res, urlObj);
   } catch (err) {
