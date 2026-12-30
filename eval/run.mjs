@@ -40,9 +40,15 @@ for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'GOOGL
 const PERSONAL = ['.codex/AGENTS.md', '.gemini/GEMINI.md', '.gemini/AGENTS.md'].map((f) => `(literal "${path.join(os.homedir(), f)}")`).join(' ');
 const alone = process.platform === 'darwin' ? ['sandbox-exec', '-p', `(version 1)(allow default)(deny file-read* ${PERSONAL})`] : [];
 
-const sh = (command, input = '') => new Promise((resolve, reject) => {
+// Antigravity has no "don't save this" option, so each question would show up as a chat. It gets a throwaway home folder
+// instead, linked to the sign-in you already have, and that folder is deleted at the end.
+const AGY_HOME = path.join(EMPTY, '..', `${path.basename(EMPTY)}-home`), AGY = '.gemini/antigravity-cli';
+fs.mkdirSync(path.join(AGY_HOME, AGY), { recursive: true });
+fs.symlinkSync(path.join(os.homedir(), AGY, 'antigravity-oauth-token'), path.join(AGY_HOME, AGY, 'antigravity-oauth-token'));
+
+const sh = (command, input = '', extra = {}) => new Promise((resolve, reject) => {
   const [cmd, ...args] = command;
-  const p = spawn(cmd, args, { cwd: EMPTY, env });
+  const p = spawn(cmd, args, { cwd: EMPTY, env: { ...env, ...extra } });
   let out = '', err = '';
   const timer = setTimeout(() => p.kill('SIGTERM'), LIMIT);
   p.stdout.on('data', (d) => { out += d; });
@@ -70,9 +76,8 @@ const ask = {
   },
   async gemini(model, q) {
     const r = await sh([...alone, 'agy', '--no-server', '-p', `This is a question to answer, not work to plan or carry out: answer directly in your final message, without using any tools.\n\n${q}`,
-      '--output-format', 'json', '--settings', '{"permissions":{"allow":[]}}', '--mode', 'plan', '--model', model]);
+      '--output-format', 'json', '--settings', '{"permissions":{"allow":[]}}', '--mode', 'plan', '--model', model], '', { HOME: AGY_HOME });
     const d = JSON.parse(r.out);
-    if (d.conversation_id) await sh(['agy', 'conversations', 'clean', '--yes', d.conversation_id]); // leave no chat behind
     if (d.status !== 'SUCCESS' || !d.response) throw Error(r.out);
     return { text: d.response, in: d.usage.input_tokens, out: d.usage.output_tokens, tools: d.num_turns > 1 ? 1 : 0 };
   },
@@ -112,4 +117,5 @@ await Promise.all(Object.entries(queues).flatMap(([app, queue]) => Array.from({ 
   }
 })));
 fs.rmSync(EMPTY, { recursive: true, force: true });
+fs.rmSync(AGY_HOME, { recursive: true, force: true }); // removes the link, not your sign-in
 console.log('Finished. Misses in a row at the end:', failed);
