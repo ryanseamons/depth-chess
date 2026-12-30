@@ -30,6 +30,8 @@ Depth pulls in your Chess.com games, and Stockfish finds the moves that cost you
 
 One button hands your games to Claude, Codex, Gemini or whatever you already use. Ask it anything. Argue with it. [More of my real chats are here.](docs/coaching.md)
 
+Not sure which one to use? I’m [testing a few of them](eval/README.md). It’s early, and I’d love feedback on how I’m doing it.
+
 ## Then go fix it
 
 <picture><source media="(max-width: 600px)" srcset="docs/media/learn-phone.webp" /><img src="docs/media/learn.webp" alt="Learning the Italian Game in Depth. An arrow shows each move and a sentence explains it." /></picture>

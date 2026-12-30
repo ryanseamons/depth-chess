@@ -1,0 +1,87 @@
+// Asks each model every question. Finished answers are skipped, so you can stop it and start it again.
+// Usage: node eval/run.mjs eval/items.json opus-5.6,glm-5.4 my-answers.jsonl [how many questions]
+// It uses the command-line apps you're already signed in to (claude, codex, agy) and Ollama. No API keys.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+
+const MODELS = {
+  'opus-5.6': ['claude', 'claude-opus-5-6'],
+  'haiku-5.5': ['claude', 'claude-haiku-5-5'],
+  'fable-5.2': ['claude', 'claude-fable-5-2'],
+  'sonnet-5.6': ['claude', 'claude-sonnet-5-6'],
+  'gpt-6.3-astra': ['codex', 'gpt-6.3-astra'],
+  'gemini-4-neon': ['gemini', 'gemini-4-neon-high'],
+  'glm-5.4': ['ollama', 'glm-5.4:cloud', 'high'],
+  'gemma-4-31b': ['ollama', 'gemma4:31b-cloud', true],
+};
+const AT_ONCE = 4, LIMIT = 420e3;
+// Models run from an empty folder so they can't find the answers.
+const EMPTY = fs.mkdtempSync(path.join(os.tmpdir(), 'coach-eval-'));
+const env = { ...process.env };
+for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY']) delete env[k];
+
+const sh = (cmd, args, input = '') => new Promise((resolve, reject) => {
+  const p = spawn(cmd, args, { cwd: EMPTY, env });
+  let out = '', err = '';
+  const timer = setTimeout(() => p.kill('SIGTERM'), LIMIT);
+  p.stdout.on('data', (d) => { out += d; });
+  p.stderr.on('data', (d) => { err += d; });
+  p.on('error', (e) => { clearTimeout(timer); reject(e); });
+  p.on('close', () => { clearTimeout(timer); resolve({ out, err }); });
+  p.stdin.end(input);
+});
+
+const ask = {
+  async claude(model, q) {
+    const r = await sh('claude', ['--print', '--model', model, '--effort', 'high', '--tools', '', '--setting-sources', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--no-session-persistence', '--output-format', 'json'], q);
+    const d = JSON.parse(r.out), u = d.usage;
+    if (d.is_error) throw Error(String(d.result));
+    return { text: d.result, in: u.input_tokens + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0), out: u.output_tokens, tools: d.num_turns > 1 ? 1 : 0 };
+  },
+  async codex(model, q) {
+    const off = ['shell_tool', 'unified_exec', 'apps', 'plugins', 'multi_agent', 'image_generation'].flatMap((x) => ['--disable', x]);
+    const r = await sh('codex', ['exec', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '-s', 'read-only', '-C', EMPTY, '-m', model, '-c', 'model_reasoning_effort=high', '-c', 'web_search=disabled', ...off, '--json', '-'], q);
+    const events = r.out.split('\n').filter((l) => l[0] === '{').map((l) => JSON.parse(l));
+    const done = events.filter((e) => e.type === 'item.completed').map((e) => e.item);
+    const msg = done.findLast((i) => i.type === 'agent_message'), u = events.findLast((e) => e.type === 'turn.completed')?.usage;
+    if (!msg || !u) throw Error(r.out + r.err);
+    return { text: msg.text, in: u.input_tokens, out: u.output_tokens, tools: done.filter((i) => !['agent_message', 'reasoning', 'error'].includes(i.type)).length };
+  },
+  // Each question leaves a chat in Antigravity's history. I used my own wrapper that also cleans those up.
+  async gemini(model, q) {
+    const r = await sh('agy', ['-p', `This is a question to answer, not work to plan or carry out: answer directly in your final message, without using any tools.\n\n${q}`,
+      '--output-format', 'json', '--settings', '{"permissions":{"allow":[]}}', '--mode', 'plan', '--model', model]);
+    const d = JSON.parse(r.out);
+    if (d.status !== 'SUCCESS' || !d.response) throw Error(r.out);
+    return { text: d.response, in: d.usage.input_tokens, out: d.usage.output_tokens, tools: d.num_turns > 1 ? 1 : 0 };
+  },
+  async ollama(model, q, think) {
+    const r = await fetch('http://localhost:11434/api/chat', { method: 'POST', signal: AbortSignal.timeout(LIMIT), body: JSON.stringify({ model, stream: false, think, messages: [{ role: 'user', content: q }] }) });
+    const d = await r.json();
+    if (d.error || !d.message?.content) throw Error(d.error || 'empty answer');
+    return { text: d.message.content, in: d.prompt_eval_count, out: d.eval_count, tools: 0 };
+  },
+};
+
+const [file, names, out, limit = Infinity] = process.argv.slice(2);
+const items = JSON.parse(fs.readFileSync(file)).slice(0, Number(limit));
+const done = new Set(fs.existsSync(out) ? fs.readFileSync(out, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((r) => r.text).map((r) => `${r.model}|${r.id}`) : []);
+const queues = {}, failed = {};
+for (const item of items) for (const name of names.split(',')) if (!done.has(`${name}|${item.id}`)) (queues[MODELS[name][0]] ??= []).push([name, item]);
+
+await Promise.all(Object.entries(queues).flatMap(([app, queue]) => Array.from({ length: AT_ONCE }, async () => {
+  while (queue.length) {
+    const [name, item] = queue.shift(), start = Date.now();
+    if (failed[name] >= 6) continue; // six misses in a row: that model is out of quota or not set up
+    let r;
+    for (let tries = 0; tries < 2 && !r?.text; tries++) {
+      try { r = await ask[app](MODELS[name][1], item.prompt, MODELS[name][2]); } catch (e) { r = { error: String(e.message).slice(0, 300) }; }
+    }
+    failed[name] = r.error ? (failed[name] ?? 0) + 1 : 0;
+    fs.appendFileSync(out, JSON.stringify({ model: name, id: item.id, test: item.test, ms: Date.now() - start, ...r }) + '\n');
+  }
+})));
+fs.rmSync(EMPTY, { recursive: true, force: true });
+console.log('Finished. Misses in a row at the end:', failed);

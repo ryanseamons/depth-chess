@@ -5,3 +5,5 @@ dist-demo
 .env
 .DS_Store
 *.tsbuildinfo
+/eval/data
+__pycache__
