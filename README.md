@@ -36,7 +36,7 @@ So we argued on his behalf.
 >
 > **Coach:** You’re right that Bd6 develops a piece and protects e5. But your knight on c6 was already protecting e5, and the bigger threat was at f7. […] It’s a normal move in many positions, just not that one.
 
-Merry Christmas, Gus.
+Merry Christmas, Gus. (The dates are pretend. He played all 13 in one sitting.)
 
 ## Set it up
 

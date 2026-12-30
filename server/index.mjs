@@ -8,22 +8,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
-const DIST_DIR = path.join(ROOT, 'dist');
-const DATA_DIR = process.env.OFFBOOK_DATA_DIR || path.join(ROOT, 'data');
-const DB_PATH = path.join(DATA_DIR, 'offbook.db');
 
-// This file may be started through a symlink (a second family copy does that), so load the rest from its real folder.
-const CODE_DIR = path.dirname(fs.realpathSync(fileURLToPath(import.meta.url)));
-const CODE_ROOT = path.resolve(CODE_DIR, '..');
-const load = (file) => import(pathToFileURL(path.join(CODE_DIR, file)).href);
-const { mergeStores } = await load('../shared/merge.mjs');
-const { createTables, addGame, gameFromPage, Importer } = await load('./chess/store.mjs');
-const { Analyzer, engineAvailable, movesOf } = await load('./chess/analyze.mjs');
-const { statsOf } = await load('./chess/stats.mjs');
-const { linkFor, answerAgent } = await load('./chess/agent.mjs');
-const { TAGS } = await load('./chess/tagger.mjs');
-
-// Load optional local .env file without external dependencies
+// Settings from an optional .env file. Read before anything else, because the lines below use them.
 function loadEnvFile(filePath) {
   if (!fs.existsSync(filePath)) return;
   const lines = fs.readFileSync(filePath, 'utf8').split(/\r?\n/);
@@ -42,6 +28,21 @@ function loadEnvFile(filePath) {
 }
 
 loadEnvFile(path.join(ROOT, '.env'));
+
+const DIST_DIR = path.join(ROOT, 'dist');
+const DATA_DIR = process.env.OFFBOOK_DATA_DIR || path.join(ROOT, 'data');
+const DB_PATH = path.join(DATA_DIR, 'offbook.db');
+
+// This file may be started through a symlink (a second family copy does that), so load the rest from its real folder.
+const CODE_DIR = path.dirname(fs.realpathSync(fileURLToPath(import.meta.url)));
+const CODE_ROOT = path.resolve(CODE_DIR, '..');
+const load = (file) => import(pathToFileURL(path.join(CODE_DIR, file)).href);
+const { mergeStores } = await load('../shared/merge.mjs');
+const { createTables, addGame, gameFromPage, Importer } = await load('./chess/store.mjs');
+const { Analyzer, engineAvailable, movesOf } = await load('./chess/analyze.mjs');
+const { statsOf } = await load('./chess/stats.mjs');
+const { linkFor, answerAgent } = await load('./chess/agent.mjs');
+const { TAGS } = await load('./chess/tagger.mjs');
 
 const PORT = parseInt(process.env.PORT || '5175', 10);
 const HOST = process.env.HOST || '127.0.0.1'; // set HOST=0.0.0.0 to share it on your home network
