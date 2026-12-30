@@ -8,9 +8,9 @@
 
 [Set it up](#set-it-up) · [Get coached](#get-coached) · [What’s in it](#whats-in-it) · [Ideas welcome](#ideas-welcome)
 
-<img src="docs/shots/blunder.png" alt="A finished game in Depth. Black played bishop to d6 on move 3, winning chance went from 53% to 0%, and an arrow shows the better move, g6." />
+<img src="docs/shots/openings.png" alt="The Openings page in Depth, with Ryan's real games. The opening to work on is the Queen's Pawn Defense, lost 13 of 19." />
 
-<sub>Move 3. It was going fine until move 3.</sub>
+<sub>These are my actual games. We’re working on it.</sub>
 
 </div>
 
@@ -22,21 +22,59 @@ Depth is the part in the middle. It pulls in your games, has Stockfish check the
 
 It’s free, and it’s meant for you to set up on your own computer. There’s nothing to sign up for.
 
-## What the coaching is like
+## Actual questions I’ve asked my coach
 
-This is a real answer. The player is Gus, one of the bots in Depth, whose whole personality is that he takes everything he sees. We took 13 of his games against the other bots and gave them to an AI, using the same message you’d copy. This is part of what came back:
+- “Sheesh ... am I really this bad?”
+- “Show me what mistakes I'm making with black.”
+- “Dangit. Lost the last one. Walk me through that end.”
+- “Been on an annoying losing streak the past 24 hours ... tell me why”
+- “just wanted to come brag about my last check mate.”
 
-> **Habit 1: missing the opponent’s threat early**
+My coach is Claude. These are real, from November and December, back when I was using the homemade tool that Depth grew out of. The answers below are trimmed, and I took out the names of the people I played.
+
+### I thought they were just really good
+
+> **Me:** Man ... more tough games. Some that felt really, really strong opponent-wise. Thoughts?
 >
-> **Queenie, Dec 25, move 3:** you played Bd6, allowing Qxf7 checkmate. g6 blocks the queen.
+> **Coach:** Some of them did play well, but **your Black openings made it easy for them**. […] your winning chances after 10 moves in those games were 4%, 36%, 26%, 6% and 2%. It’s easier to look strong from there.
 
-So we argued on his behalf.
+### It finds habits I didn’t know I had
 
-> **Gus:** I don’t buy it. Bd6 against Queenie was a normal developing move, and it protected my e5 pawn. Why is that on the list?
+> **Me:** Walk me through better black openings. What 2-3 changes can I make that will improve?
 >
-> **Coach:** You’re right that Bd6 develops a piece and protects e5. But your knight on c6 was already protecting e5, and the bigger threat was at f7. […] It’s a normal move in many positions, just not that one.
+> **Coach:** **When they take back on d4 with a knight, don’t trade knights.** […] You’ve played ...Nxd4 five times and lost all five. That trade brings their queen to the middle of the board, then it chases your pieces around.
 
-Merry Christmas, Gus. (The dates are pretend. He played all 13 in one sitting.)
+I’ve made that trade six more times since then. I won two of them.
+
+### It shows me the move, then checks if I listened
+
+> **Me:** Okay walk me through the latest adjustments that I need to make
+>
+> **Coach:** **With Black: when White plays d4, take it**
+
+<img src="docs/shots/take-on-d4.png" alt="A board the coach drew. A blue arrow shows the pawn taking on d4. Red arrows show the two moves Ryan had been playing instead." width="420" />
+
+Four days later:
+
+> **Me:** Anything given my recent games? What am I doing better at vs worse at?
+>
+> **Coach:** **The 3.d4 fix stuck.** […] you’ve taken back on d4 every time.
+
+That one held up. When White pushed that pawn early, I took it in 2 of 9 games before that chat, and in 16 of 17 since.
+
+### It gets things wrong, and says so
+
+> **Coach:** **A correction:** earlier I told you to castle short as Black. Your full record doesn’t back that up.
+
+### And it lets me brag
+
+> **Me:** just wanted to come brag about my last check mate. It was really elegant. I was proud to sense it maybe 5 or so moves forward it happened.
+>
+> **Coach:** That’s a good one, and you earned it. You saw the back-rank idea coming and set it up yourself.
+
+<img src="docs/shots/where-i-stand.png" alt="The Where I stand page in Depth with Ryan's real numbers: 897 rapid rating, 64% with White and 45% with Black, and a list of the mistakes that repeat most, starting with ignoring a threat." />
+
+<sub>Where I stand today. White 64%, Black 45%, so guess what we talk about.</sub>
 
 ## Set it up
 
@@ -95,12 +133,7 @@ Please don’t put it on the open internet. Picking a name is fine for a family,
 
 What you copied has a private link in it. Your AI can read your games there, along with your most expensive moves, the mistakes you keep repeating, and your opening practice. It can’t change anything. If your AI can’t open links on your computer (most websites and phone apps can’t), press **Download as a file** and upload that.
 
-Then talk to it. Some things worth asking:
-
-- “I don’t think that was a blunder. Convince me.”
-- “What do I do in almost every game that I should stop doing?”
-- “Look at my newest games. Am I still making the same mistakes as before?”
-- “Quiz me on three positions from games I lost.”
+Then talk to it like you’d talk to a person. Ask why. Tell it when you think it’s wrong. Come back in a week and ask if you’re still making the same mistakes.
 
 It will be wrong sometimes. It has Stockfish’s numbers to check itself against, which helps, and pushing back helps too. Your games stay on your computer until you give them to your AI, and then they go wherever that AI runs.
 
@@ -112,7 +145,7 @@ It’s for finished games. Please don’t use it to get help in the middle of on
 
 **Openings.** 8 openings and 30 variations, each move explained in a sentence or two with arrows on the board. You get walked through it first, then you play it by yourself, and then the moves come back for review right around when you’d forget them. There’s also a 60-second blitz, and Spar, where the opponent stops following the script.
 
-**Bots.** Pip just learned how the pieces move. Queenie brings the queen out right away. Gus you’ve met. Lonnie plays the London every single time. Then Rosa, Dex, Nora, and Stockfish, who isn’t there to make you feel good. The ratings next to their names are rough guesses, but each one usually beats the one before.
+**Bots.** Pip just learned how the pieces move. Queenie brings the queen out right away. Gus takes everything he sees. Lonnie plays the London every single time. Then Rosa, Dex, Nora, and Stockfish, who isn’t there to make you feel good. The ratings next to their names are rough guesses, but each one usually beats the one before.
 
 **Five looks.** Neon Noir, GRIS Paper, Hades Ink & Gold, Frontier Leather and Swiss Graphite. This was not necessary.
 
