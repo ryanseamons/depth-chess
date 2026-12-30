@@ -6,7 +6,7 @@ I'm open to feedback. If there's a better way to do this, or I'm making a mistak
 
 Finding the best move isn't what I'm testing. Stockfish already does that. I wanted to know whether an AI can look at Stockfish's numbers and a bunch of your games, notice what keeps going wrong, and tell you something true.
 
-![How often each AI correctly said why a game was lost. Without Stockfish's notes: Opus, GPT and Gemini 89%, Haiku 63%, GLM 56%, Gemma 53%. With the notes, all of them get 98 to 100%.](chart.png)
+![How often each AI correctly said why a game was lost. Without Stockfish's notes: Opus, GPT and Gemini 89%, Haiku 63%, GLM 56%, Gemma 53%. With the notes, all of them get 98 to 100%.](practice/chart.png)
 
 This is a practice run. It's small, each model answered each question once, and I used it to fix the test as I went. Please don't quote it as a ranking yet.
 
@@ -93,8 +93,8 @@ Ask everything several times. Check each claim in the advice. Then lock the ques
 The questions are in `items.json` and every answer is in `answers.jsonl` (including a smaller first try at the won/lost question that isn't in the table). From the main folder:
 
 ```sh
-python3 eval/score.py       # prints the table above
-node eval/run.mjs eval/items.json opus-5.6,glm-5.4 my-answers.jsonl
+python3 eval/practice/score.py       # prints the table above
+node eval/run.mjs eval/practice/items.json opus-5.6,glm-5.4 my-answers.jsonl
 ```
 
 The second one asks the models again, using the Claude, Codex and Antigravity apps you're signed in to, plus Ollama. To add a model, add a line near the top of `run.mjs`.

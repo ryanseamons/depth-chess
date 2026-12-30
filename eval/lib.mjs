@@ -6,25 +6,28 @@ export { Chess };
 // The player's winning chance (0-100) after each half-move.
 export const chances = (g) => g.moves.map((m, i) => ((i % 2 === 0) === (g.you === 'w') ? m.win : 100 - m.win));
 
-// The one clear reason a game was lost, or null when more than one fits (those games are not used).
-// It looks at the chance before AND after each of the player's moves. My first version only looked after, so it missed
-// winning positions that were handed straight back. The models disagreed with the key, and they were right.
-export function cause(g) {
-  if (g.outcome !== 'loss') return null;
+// The one clear reason a game was lost, or null. `d` moves every cutoff by that many points.
+function causeAt(g, d) {
+  if (g.outcome !== 'loss' || g.ended === 'outoftime') return null;
   const wp = chances(g);
   const mine = g.moves
-    .map((m, i) => ({ ...m, i, after: wp[i], before: Math.round(wp[i] + m.lost) }))
+    .map((m, i) => ({ i, lost: m.lost, phase: m.phase, after: wp[i], before: Math.round(wp[i] + m.lost) }))
     .filter((m) => (m.i % 2 === 0) === (g.you === 'w'));
-  if (mine.length < 13) return null;
-  const peak = Math.max(...mine.map((m) => Math.max(m.before, m.after)));
-  if (g.ended === 'outoftime') return wp.at(-1) >= 30 ? 'clock' : null;
-  if (peak >= 80) return mine.some((m) => m.i >= 24 && m.before >= 80) ? 'threw_win' : null;
-  if (peak > 70) return null;
-  if (mine[11].after <= 20 && mine.slice(12).every((m) => m.before < 45)) return 'opening';
-  const big = mine.slice(12).find((m) => m.before >= 35 && m.lost >= 25);
-  if (mine[11].after >= 35 && big && mine.filter((m) => m.i > big.i).every((m) => m.after < 40)) return big.phase === 'endgame' ? 'endgame' : 'one_move';
-  if (mine.every((m) => m.lost < 16)) return 'slow';
+  if (mine.length < 14) return null;
+  const late = mine.slice(12), start = mine[11].after;
+  let run = 0, held = false;
+  for (const m of late) { run = m.after >= 80 + d ? run + 1 : 0; if (run >= 3) held = true; }
+  if (held) return 'threw_win';
+  if (Math.max(...late.map((m) => Math.max(m.before, m.after))) > 70 + d) return null;
+  if (start <= 20 + d && late.every((m) => m.before < 45 + d)) return 'opening';
+  const big = late.find((m) => m.before >= 35 + d && m.lost >= 25 + d);
+  if (start >= 35 + d && big && big.phase !== 'endgame' && late.filter((m) => m.i > big.i).every((m) => Math.max(m.before, m.after) < 40 + d)) return 'one_move';
   return null;
+}
+// Games near a cutoff are left out: the label has to stay the same when every cutoff moves 5 points either way.
+export function cause(g) {
+  const [low, mid, high] = [-5, 0, 5].map((d) => causeAt(g, d));
+  return low === mid && mid === high ? mid : null;
 }
 
 const sanLine = (fen, pv, n) => {
@@ -55,6 +58,19 @@ export function gameText(g, n, notes = true) {
     out.push(s);
   });
   return out.join('\n');
+}
+
+// Which of the player's moves are fair evidence for a loss of this kind. 5 points is where Depth stops calling a move good.
+export function evidence(g, kind) {
+  const wp = chances(g), out = [];
+  g.moves.forEach((m, i) => {
+    if ((i % 2 === 0) !== (g.you === 'w')) return;
+    const late = Math.floor(i / 2) >= 12, before = wp[i] + m.lost;
+    if (kind === 'opening' && !late && m.lost >= 5) out.push(i);
+    if (kind === 'threw_win' && late && before >= 35 && m.lost >= 5) out.push(i);
+    if (kind === 'one_move' && late && before >= 35 && m.lost >= 25) out.push(i);
+  });
+  return out;
 }
 
 export const load = (p) => JSON.parse(fs.readFileSync(new URL(`data/analyzed/${p}.json`, import.meta.url)));
