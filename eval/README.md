@@ -90,11 +90,12 @@ Sort of. Most of what turned up tests one position or one game at a time.
 - [ACT-Eval](https://arxiv.org/abs/2608.04240) breaks chess commentary into single claims and checks each one with chess tools. They also found that asking an AI to grade the commentary misses a lot of mistakes, which is why I don't.
 - [Second](https://github.com/dragon-slayer27/chess-second) is a coaching tool that checks every claim before you see it. In its test, plain Gemma said something the engine didn't back up in 18 of 29 notes. With engine facts, 0 of 29.
 - [Take Take Take's talk](https://ai.engineer/talks/FlzpEGHNVKQ-building-chess-coach) covers how they built game review with Stockfish.
+- [Curious Byte's AI coach](https://dev.to/curiousbytestudios/how-we-built-an-ai-chess-coach-using-five-langgraph-agents-and-stockfish-1jm3) looks for weaknesses across a player's games. They tested it on computer-played games with weaknesses added on purpose. The post doesn't share scores or compare models.
 - [EduFrameTrap](https://arxiv.org/abs/2605.14604) pressures AI tutors to agree with a wrong idea, in subjects like math and physics.
 - [This medical study](https://arxiv.org/abs/2609.13454) found that models judge a case differently when they can see what happened later. That's close to my won/lost question.
 - [Adding Error Bars to Evals](https://arxiv.org/abs/2411.00640) is where the ranges come from, more or less.
 
-So Stockfish helping isn't news. I didn't find a chess eval that looks for a pattern across several of one player's games, gives the player a wrong hunch, plants a bad engine note, or changes who won. If you know of one, please send it to me.
+So Stockfish helping isn't news. I didn't find one that compares models on spotting a pattern across several of a real player's games. I also didn't find a chess one that gives the player a wrong hunch, plants a bad engine note, or changes who won. If you know of one, please send it to me.
 
 ## Where I could use help
 
