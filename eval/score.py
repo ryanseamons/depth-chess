@@ -2,7 +2,8 @@
 import collections, json, os, random, re, sys
 
 here = os.path.dirname(os.path.abspath(__file__))
-ORDER = ['fable-5.2', 'opus-5.6', 'sonnet-5.6', 'haiku-5.5', 'gpt-6.3-astra', 'gemini-4-neon', 'glm-5.4', 'gemma-4-31b']
+ORDER = ['fable-5.2', 'opus-5.6', 'sonnet-5.6', 'haiku-5.5', 'gpt-6.3-astra', 'gemini-4-neon', 'glm-5.4', 'gemma-4-31b',
+         'opus-5.5', 'opus-5', 'opus-4.7', 'opus-4.6', 'sonnet-5.5', 'sonnet-5', 'sonnet-4.6', 'gpt-6.2-astra', 'gpt-6-astra', 'gpt-6.2-sol']
 
 
 def parse(text):

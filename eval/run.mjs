@@ -15,8 +15,21 @@ const MODELS = {
   'gemini-4-neon': ['gemini', 'gemini-4-neon-high'],
   'glm-5.4': ['ollama', 'glm-5.4:cloud', 'high'],
   'gemma-4-31b': ['ollama', 'gemma4:31b-cloud', true],
+  // Older versions, for the follow-up.
+  'opus-5.5': ['claude', 'claude-opus-5-5'],
+  'opus-5': ['claude', 'claude-opus-5'],
+  'opus-4.7': ['claude', 'claude-opus-4-7'],
+  'opus-4.6': ['claude', 'claude-opus-4-6'],
+  'sonnet-5.5': ['claude', 'claude-sonnet-5-5'],
+  'sonnet-5': ['claude', 'claude-sonnet-5'],
+  'sonnet-4.6': ['claude', 'claude-sonnet-4-6'],
+  'gpt-6.2-astra': ['codex', 'gpt-6.2-astra'],
+  'gpt-6-astra': ['codex', 'gpt-6-astra'],
+  'gpt-6.2-sol': ['codex', 'gpt-6.2-sol'],
 };
 const AT_ONCE = { claude: 8, codex: 6, gemini: 6, ollama: 6 }, LIMIT = 600e3;
+// To go faster, set AT_ONCE=14 (or whatever your plan and computer can take).
+if (process.env.AT_ONCE) for (const app in AT_ONCE) AT_ONCE[app] = Number(process.env.AT_ONCE);
 // Models run from an empty folder so they can't find the answers.
 const EMPTY = fs.mkdtempSync(path.join(os.tmpdir(), 'coach-eval-'));
 const env = { ...process.env };
