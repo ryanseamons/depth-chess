@@ -1,83 +1,64 @@
 <div align="center">
 
-<img src="public/favicon.svg" width="88" alt="Depth logo: three stacked chessboards" />
+<h1><img src="docs/media/key.webp" alt="Depth. Learn why chess moves work, and plug in your own AI coach." /></h1>
 
-# Depth
+[Set it up](#set-it-up) · [What you need](#what-you-need) · [Real coaching chats](docs/coaching.md) · [Ideas welcome](#ideas-welcome)
 
-**Learn why chess moves work + plug in your own AI coach.**
+<a href="docs/media/trailer.mp4"><picture><source media="(max-width: 600px)" srcset="docs/media/trailer-phone.webp" /><img src="docs/media/trailer.webp" alt="A 16 second trailer. Ryan tells his AI coach his opponents felt really strong. The coach says his Black openings made it easy for them, and five boards from his real games stack up: 4%, 36%, 26%, 6% and 2% winning chances after 10 moves." /></picture></a>
 
-[Set it up](#set-it-up) · [Get coached](#get-coached) · [What’s in it](#whats-in-it) · [Ideas welcome](#ideas-welcome)
-
-<img src="docs/shots/openings.png" alt="The Openings page in Depth, with Ryan's real games. The opening to work on is the Queen's Pawn Defense, lost 13 of 19." />
-
-<sub>These are my actual games. We’re working on it.</sub>
+<sub>Those are my actual games. <a href="docs/media/trailer.mp4">Watch it with sound.</a></sub>
 
 </div>
 
-Hey, I’ve always enjoyed chess. I’m not the best. I wanted something that could give me coaching feedback, and really, I wondered how good AI would be at assessing my games.
+Hey, I’ve always enjoyed chess. I’m not the best. I wondered how good AI would be at assessing my games, so now I play, and afterwards I ask AI to go through them with me. It’s free, and you set it up on your own computer.
 
-So now I play games, and afterwards I ask AI to review them with me and teach me where I struggle. I love it because I can ask questions, get follow-up, and see if I’m making improvement. I get to have the smartest AI in the world be my coach. And if something’s off, because it’s not perfect yet, I can challenge it or ask it to explain.
+## See the move that lost it
 
-Depth is the part in the middle. It pulls in your games, has Stockfish check the moves, and hands all of it to whatever AI you already use. It also teaches openings and has eight bots to play, some of whom are very beatable.
+<picture><source media="(max-width: 600px)" srcset="docs/media/game-phone.webp" /><img src="docs/media/game.webp" alt="Stepping through a real game in Depth. On move 11 the winning chance drops from 88% to 11%, and an arrow shows the queen trade that would have kept it." /></picture>
 
-It’s free, and it’s meant for you to set up on your own computer. There’s nothing to sign up for.
+I was at 88%. All I had to do was trade queens. I moved mine one square over. 11%.
 
-## Actual questions I’ve asked my coach
+Depth pulls in your Chess.com games, and Stockfish finds the moves that cost you.
 
-- “Show me what mistakes I'm making with black.”
-- “Dangit. Lost the last one. Walk me through that end.”
-- “Been on an annoying losing streak the past 24 hours ... tell me why”
-- “Well, I clobbered the next guy.”
+## Ask your own AI why
 
-My coach is Claude. These are real, from November and December, back when I was using the homemade tool that Depth grew out of. The answers below are trimmed, and I took out the names of the people I played.
-
-### I thought they were just really good
+<picture><source media="(max-width: 600px)" srcset="docs/media/five-phone.webp" /><img src="docs/media/five.webp" alt="Five boards from Ryan's real games, stacked. His winning chances after 10 moves were 4%, 36%, 26%, 6% and 2%." /></picture>
 
 > **Me:** Man ... more tough games. Some that felt really, really strong opponent-wise. Thoughts?
 >
 > **Coach:** Some of them did play well, but **your Black openings made it easy for them**. […] your winning chances after 10 moves in those games were 4%, 36%, 26%, 6% and 2%. It’s easier to look strong from there.
 
-### The knight trade I keep making
+One button hands your games to Claude, Codex, Gemini or whatever you already use. Ask it anything. Argue with it. [More of my real chats are here.](docs/coaching.md)
 
-> **Me:** Walk me through better black openings. What 2-3 changes can I make that will improve?
->
-> **Coach:** **When they take back on d4 with a knight, don’t trade knights.** […] You’ve played ...Nxd4 five times and lost all five. That trade brings their queen to the middle of the board, then it chases your pieces around.
+## Then go fix it
 
-I’ve made that trade six more times since then. I won two of them.
+<picture><source media="(max-width: 600px)" srcset="docs/media/learn-phone.webp" /><img src="docs/media/learn.webp" alt="Learning the Italian Game in Depth. An arrow shows each move and a sentence explains it." /></picture>
 
-### One I actually fixed
+8 openings and 30 variations, and it tells you why for every move. The ones you’ve learned come back right around when you’d forget them.
 
-> **Me:** Okay walk me through the latest adjustments that I need to make
->
-> **Coach:** **With Black: when White plays d4, take it**
+## Play somebody beatable
 
-<img src="docs/shots/take-on-d4.png" alt="A board the coach drew. A blue arrow shows the pawn taking on d4. Red arrows show the two moves Ryan had been playing instead." width="420" />
+<picture><source media="(max-width: 600px)" srcset="docs/media/bots-phone.webp" /><img src="docs/media/bots.webp" alt="Picking Queenie from the eight bots and starting a game against her." /></picture>
 
-Four days later:
+Eight bots. Pip just learned how the pieces move. Queenie brings the queen out right away. Gus takes everything he sees. The last one is Stockfish, who isn’t there to make you feel good.
 
-> **Me:** Anything given my recent games? What am I doing better at vs worse at?
->
-> **Coach:** **The 3.d4 fix stuck.** […] you’ve taken back on d4 every time.
+## Pick a look
 
-That one held up. When White pushed that pawn early, I took it in 2 of 9 games before that chat, and in 16 of 17 since.
+<img src="docs/media/looks.webp" alt="One chessboard split into the five looks: Neon Noir, GRIS Paper, Hades Ink and Gold, Frontier Leather and Swiss Graphite." />
 
-### Sometimes the coach is wrong
+There are five. This was not necessary.
 
-> **Coach:** **A correction:** earlier I told you to castle short as Black. Your full record doesn’t back that up.
+## Reviews
 
-### I also go to it to brag
+(Of me, by my coach. These are real.)
 
-> **Me:** just wanted to come brag about my last check mate. It was really elegant. I was proud to sense it maybe 5 or so moves forward it happened.
->
-> **Coach:** That’s a good one, and you earned it. You saw the back-rank idea coming and set it up yourself.
+> “You’ve played ...Nxd4 five times and lost all five.”
 
-<img src="docs/shots/where-i-stand.png" alt="The Where I stand page in Depth with Ryan's real numbers: 897 rapid rating, 64% with White and 45% with Black, and a list of the mistakes that repeat most, starting with ignoring a threat." />
+> “It’s easier to look strong from there.”
 
-<sub>Where I stand today. 64% with White, 45% with Black.</sub>
+> “That’s a good one, and you earned it.”
 
 ## Set it up
-
-### Have your AI do it
 
 If you use Claude Code, Codex, Gemini or anything else that can run commands on your computer, paste this in:
 
@@ -90,7 +71,8 @@ sure http://127.0.0.1:5175 loads. Keep it private to this computer unless I say 
 When it works, tell me how to start it again tomorrow, and offer to make it start by itself.
 ```
 
-### Or do it yourself
+<details>
+<summary><b>Or do it yourself</b></summary>
 
 You need [Node.js](https://nodejs.org) 22.13 or newer.
 
@@ -112,7 +94,10 @@ You’ll also want Stockfish, the chess engine, so your games get checked. The b
 
 Restart Depth after you install it. I haven’t run the full setup on Windows yet, so if something breaks there, please open an issue.
 
-### Use it on your phone, or share it at home
+</details>
+
+<details>
+<summary><b>Use it on your phone, or share it at home</b></summary>
 
 Copy `.env.example` to `.env`, set `HOST=0.0.0.0`, and restart. Anyone on your Wi-Fi can now open it at your computer’s address, like `http://192.168.1.20:5175`. Everybody picks their own name and gets their own games and progress.
 
@@ -124,7 +109,10 @@ tailscale serve --bg --https=5175 http://127.0.0.1:5175
 
 Please don’t put it on the open internet. Picking a name is fine for a family, but it isn’t real security.
 
-## Get coached
+</details>
+
+<details>
+<summary><b>Connect your AI coach</b></summary>
 
 1. Open **Your games** and type in your Chess.com username. No password, since finished games are public there. Or play a few of the bots.
 2. Give Stockfish some time. It checks your newest 100 games by itself, plus any older one you open.
@@ -138,22 +126,18 @@ It will be wrong sometimes. It has Stockfish’s numbers to check itself against
 
 It’s for finished games. Please don’t use it to get help in the middle of one.
 
-## What’s in it
+</details>
 
-**Your games.** Up to about 3,000 from Chess.com, plus every bot game. Replay any of them with the move that would have been better, see where you left the opening you were trying to play, and check your ratings, the mistakes you repeat, and whether it’s the opening, middlegame or endgame that gets you. (For whether you’re getting better, ask your AI. It gets your older and newer games side by side.)
-
-**Openings.** 8 openings and 30 variations, each move explained in a sentence or two with arrows on the board. You get walked through it first, then you play it by yourself, and then the moves come back for review right around when you’d forget them. There’s also a 60-second blitz, and Spar, where the opponent stops following the script.
-
-**Bots.** Pip just learned how the pieces move. Queenie brings the queen out right away. Gus takes everything he sees. Lonnie plays the London every single time. Then Rosa, Dex, Nora, and Stockfish, who isn’t there to make you feel good. The ratings next to their names are rough guesses, but each one usually beats the one before.
-
-**Five looks.** Neon Noir, GRIS Paper, Hades Ink & Gold, Frontier Leather and Swiss Graphite. This was not necessary.
+## What you need
 
 | | |
 | --- | --- |
-| ![The openings page, with a color for how well you know each line](docs/shots/dashboard.png) | ![Walking through the Italian in the light GRIS Paper look](docs/shots/walkthrough-gris.png) |
-| ![The eight bots in the Frontier Leather look](docs/shots/bots.png) | ![The same walkthrough in Hades Ink & Gold](docs/shots/walkthrough-hades.png) |
-
-<p align="center"><img src="docs/shots/mobile-practice.png" alt="Practicing on a phone" width="260" /></p>
+| **Computer** | Mac, Linux or Windows (I haven’t run the full setup on Windows yet) |
+| **Software** | [Node.js](https://nodejs.org) 22.13 or newer, and Git |
+| **Chess engine** | Stockfish, to check your games. The bots work without it. |
+| **AI coach** | Whatever you already use |
+| **Chess skill** | None. I’m 897. |
+| **Price** | Free |
 
 ## Ideas welcome
 
