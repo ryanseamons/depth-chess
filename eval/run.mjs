@@ -72,7 +72,8 @@ const ask = {
     const done = events.filter((e) => e.type === 'item.completed').map((e) => e.item);
     const msg = done.findLast((i) => i.type === 'agent_message'), u = events.findLast((e) => e.type === 'turn.completed')?.usage;
     if (!msg || !u) throw Error(r.out + r.err);
-    return { text: msg.text, in: u.input_tokens, out: u.output_tokens, tools: done.filter((i) => !['agent_message', 'reasoning', 'error'].includes(i.type)).length };
+    const used = done.filter((i) => !['agent_message', 'reasoning', 'error'].includes(i.type));
+    return { text: msg.text, in: u.input_tokens, out: u.output_tokens, tools: used.length, ...(used.length && { used: used.map((i) => JSON.stringify(i).slice(0, 300)) }) };
   },
   async gemini(model, q) {
     const r = await sh([...alone, 'agy', '--no-server', '-p', `This is a question to answer, not work to plan or carry out: answer directly in your final message, without using any tools.\n\n${q}`,

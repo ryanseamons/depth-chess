@@ -57,6 +57,24 @@ Always guessing "bad opening" gets 41% on the first row. Counting pieces gets 65
 
 On the main question, most models moved 3 points or less between rounds. GLM moved 5. Opus moved the most, from 89% in the last round to 95% in the second, which is the one that used GPT's wording. I can't tell whether that was the wording or luck.
 
+## Do they agree with people?
+
+Everything above is checked against Stockfish and my own rules. I also wanted to check against people.
+
+Players on GameKnot write notes on their games, and there's [a public copy](https://huggingface.co/datasets/Waterhorse/chess_data) with 12,769 of them. I found 118 games where the notes clearly blame one move for the loss. Then I gave each AI just the moves and asked which one it would call the losing move.
+
+![How often each AI blamed the same move a person did. GPT-6.3 Astra 47%, Gemini 4 Neon 45%, Opus 5.6 42%, Sonnet 5.6 34%, Fable 5.2 32%, GLM-5.4 21%, Haiku 5.5 18%, Gemma 4 31B 15%. Stockfish's biggest drop matches the person 45% of the time.](human/chart.png)
+
+**GPT, Gemini and Opus picked the same move as the person about as often as Stockfish did.** That's 42 to 47% of the time. If you give them three guesses, GPT gets it 75% of the time. Guessing at random gets 4%.
+
+**Fable did worse here than I would have guessed.** It was near the top at naming the kind of loss, but clearly behind GPT, Gemini and Opus at naming the move.
+
+**People and Stockfish disagree a lot.** In 37 of the 118 games, Stockfish says the move the person blamed cost less than 10 points of win chance. In 20 of those, the game was already mostly lost. So this doesn't tell you who's right. It tells you who sees the game the way a person does.
+
+**It's also a small check on my answer key.** The key could label 35 of these games. In 25 of them, the move the person blamed is one my key would accept.
+
+One person wrote the notes for each game, and most of them are club players, not coaches. The notes have been online for years, so the AIs may have seen some of them. The plan, the predictions (all three held up) and how I picked the games are in [FOLLOWUP.md](FOLLOWUP.md). I'm not sharing the notes themselves because they belong to the people who wrote them.
+
 ## How it works
 
 The games are public rapid games from Lichess, played since October 2026 by people around my level, with the names taken out. Stockfish checked every move the same way it does in Depth. "Win chance" is the player's chance of winning from 0 to 100.
@@ -109,6 +127,7 @@ The questions are in `items.json` and every answer is in `answers.jsonl`. From t
 
 ```sh
 python3 eval/score.py       # prints the scores
+python3 eval/human/score.py # prints how often they agree with people
 node eval/run.mjs eval/items.json opus-5.6,glm-5.4 my-answers.jsonl
 ```
 
