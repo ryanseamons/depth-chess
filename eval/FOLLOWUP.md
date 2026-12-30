@@ -20,6 +20,7 @@ I wrote this after seeing the first results and before any of these older models
 
 - **Fewer questions.** The older versions write so much that the full set would have taken most of the day. So they only answer the main question (the kind of loss with no notes) and the same one with notes, still three rounds. I dropped the pattern, hunch, bad note and won/lost questions for them.
 - **A longer time limit.** Opus 4.6, Sonnet 4.6 and Sonnet 5 sometimes ran past my 10-minute limit and had to start over. That's not fair, because only their shorter answers would count. The limit is now 30 minutes, and I redid every answer that had hit the old one.
+- **Still too slow for some.** 28 questions ran past 30 minutes and were asked again, and two never finished after three tries. Those two count as wrong. (I added this line after the run.)
 - **The second follow-up below** only uses the eight models from the first run.
 
 # Second follow-up: do they agree with a person?

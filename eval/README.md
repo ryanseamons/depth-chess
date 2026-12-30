@@ -57,23 +57,41 @@ Always guessing "bad opening" gets 41% on the first row. Counting pieces gets 65
 
 On the main question, most models moved 3 points or less between rounds. GLM moved 5. Opus moved the most, from 89% in the last round to 95% in the second, which is the one that used GPT's wording. I can't tell whether that was the wording or luck.
 
+## Are newer versions better?
+
+Yes. I went back and gave ten older versions the main question, with the same games and the same scoring.
+
+![How often each version named the right kind of loss from the moves alone. Opus 4.6 74%, 4.7 69%, 5 83%, 5.5 85%, 5.6 91%. Sonnet 4.6 55%, 5 74%, 5.5 79%, 5.6 87%. GPT Astra 6 89%, 6.2 93%, 6.3 96%. Counting pieces gets 65%.](versions/chart.png)
+
+**From the oldest version to the newest, Sonnet went up 32 points, Opus 18 and GPT Astra 7.** All three hold up after allowing for testing three families. GPT-6.2 Sol, the only Sol I ran, got 87%.
+
+**It wasn't a straight line.** Opus 4.7 scored 5 points lower than Opus 4.6, but that could be luck. The two biggest jumps were Sonnet 4.6 to 5 and Opus 4.7 to 5.
+
+**The newer Claude models got more right while writing a lot less.** Opus 4.6 averaged about 42,000 tokens per question and Opus 5.6 about 3,000. Sonnet went from about 46,000 to 8,000.
+
+**With Stockfish's notes, even the oldest ones got 99 to 100%.** So if your app gives the AI Stockfish's notes, you may not need the newest model for this part.
+
+I got one prediction wrong. I didn't think GPT-6.3 Astra would clearly beat GPT-6 Astra, and it did.
+
+Opus 4.6 and Sonnet 4.6 were slow enough to cause problems. Out of 69 tries each at this question, 13 and 15 ran past 30 minutes and had to be asked again, and one more each never finished. I counted those two as wrong. Leaving them out changes each score by about a point.
+
 ## Do they agree with people?
 
 Everything above is checked against Stockfish and my own rules. I also wanted to check against people.
 
-Players on GameKnot write notes on their games, and there's [a public copy](https://huggingface.co/datasets/Waterhorse/chess_data) with 12,769 of them. I found 118 games where the notes clearly blame one move for the loss. Then I gave each AI just the moves and asked which one it would call the losing move.
+Players on GameKnot write notes on their games, and there's [a public copy](https://huggingface.co/datasets/Waterhorse/chess_data) with 12,769 of them. Claude read through a random batch and kept the 118 where the notes clearly blame one move for the loss, before any AI answered. Then I gave each AI just the moves and asked which one it would call the losing move.
 
 ![How often each AI blamed the same move a person did. GPT-6.3 Astra 47%, Gemini 4 Neon 45%, Opus 5.6 42%, Sonnet 5.6 34%, Fable 5.2 32%, GLM-5.4 21%, Haiku 5.5 18%, Gemma 4 31B 15%. Stockfish's biggest drop matches the person 45% of the time.](human/chart.png)
 
 **GPT, Gemini and Opus picked the same move as the person about as often as Stockfish did.** That's 42 to 47% of the time. If you give them three guesses, GPT gets it 75% of the time. Guessing at random gets 4%.
 
-**Fable did worse here than I would have guessed.** It was near the top at naming the kind of loss, but clearly behind GPT, Gemini and Opus at naming the move.
+**Fable did worse here than on the first test.** It was near the top at naming the kind of loss, but clearly behind GPT, Gemini and Opus at naming the move.
 
 **People and Stockfish disagree a lot.** In 37 of the 118 games, Stockfish says the move the person blamed cost less than 10 points of win chance. In 20 of those, the game was already mostly lost. So this doesn't tell you who's right. It tells you who sees the game the way a person does.
 
 **It's also a small check on my answer key.** The key could label 35 of these games. In 25 of them, the move the person blamed is one my key would accept.
 
-One person wrote the notes for each game, and most of them are club players, not coaches. The notes have been online for years, so the AIs may have seen some of them. The plan, the predictions (all three held up) and how I picked the games are in [FOLLOWUP.md](FOLLOWUP.md). I'm not sharing the notes themselves because they belong to the people who wrote them.
+One person wrote the notes for each game, and they look like mostly club players, not coaches. The notes have been online for years, so the AIs may have seen some of them. The plan, my predictions (all three held up) and how I picked the games are in [FOLLOWUP.md](FOLLOWUP.md). I'm not sharing the notes themselves because they belong to the people who wrote them.
 
 ## How it works
 
@@ -128,9 +146,10 @@ The questions are in `items.json` and every answer is in `answers.jsonl`. From t
 ```sh
 python3 eval/score.py       # prints the scores
 python3 eval/human/score.py # prints how often they agree with people
+python3 eval/versions/compare.py # compares the older and newer versions
 node eval/run.mjs eval/items.json opus-5.6,glm-5.4 my-answers.jsonl
 ```
 
-The second one asks the models again, using the Claude, Codex and Antigravity apps you're signed in to, plus Ollama. To add a model, add a line near the top of `run.mjs` and put its name in `ORDER` in `score.py`.
+The last one asks the models again, using the Claude, Codex and Antigravity apps you're signed in to, plus Ollama. To add a model, add a line near the top of `run.mjs` and put its name in `ORDER` in `score.py`.
 
 To make new questions, get some games with `fetch.py`, check them with `analyze.mjs` (you'll need Stockfish), then run `build.mjs`. The answer key is `cause()` in `lib.mjs`, and both versions of the wording are in `wording.json`.
