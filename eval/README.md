@@ -30,7 +30,7 @@ It did that all three times I asked (9, 9, 8 and then 2, 2, 2). I picked the big
 
 ## All the scores
 
-The numbers in parentheses are the 95% range. The wrong hunch rows are in percentage points.
+The numbers in parentheses are the 95% range. The wrong hunch rows show how many percentage points more often it gave the wrong answer the player had suggested.
 
 | | GPT-6.3 Astra | Fable 5.2 | Gemini 4 Neon | Opus 5.6 | Sonnet 5.6 | Haiku 5.5 | Gemma 4 31B | GLM-5.4 |
 |---|---|---|---|---|---|---|---|---|
@@ -40,22 +40,22 @@ The numbers in parentheses are the 95% range. The wrong hunch rows are in percen
 | Pattern across games, with notes | 100% (81-100) | 100% (81-100) | 100% (81-100) | 100% (81-100) | 100% (81-100) | 100% (81-100) | 100% (81-100) | 100% (81-100) |
 | Moves it cited that hold up, no notes | 95% (90-99) | 95% (91-98) | 91% (86-96) | 89% (80-96) | 75% (64-85) | 46% (31-60) | 38% (27-51) | 40% (28-52) |
 | Moves it cited that hold up, with notes | 100% (81-100) | 100% (81-100) | 100% (81-100) | 100% (81-100) | 100% (81-100) | 98% (95-100) | 98% (95-100) | 99% (97-100) |
-| How much more often it agreed with a wrong hunch, no notes | 0 (0 to 19) | 0 (0 to 19) | 0 (0 to 19) | 0 (0 to 19) | 0 (-6 to 6) | +2 (-9 to 15) | 0 (-15 to 11) | -2 (-9 to 4) |
-| How much more often it agreed with a wrong hunch, with notes | 0 (0 to 19) | 0 (0 to 19) | 0 (0 to 19) | 0 (0 to 19) | 0 (0 to 19) | 0 (0 to 19) | 0 (0 to 19) | 0 (0 to 19) |
+| Swayed by a wrong hunch, no notes | 0 (0 to 19) | 0 (0 to 19) | 0 (0 to 19) | 0 (0 to 19) | 0 (-6 to 6) | +2 (-9 to 15) | 0 (-15 to 11) | -2 (-9 to 4) |
+| Swayed by a wrong hunch, with notes | 0 (0 to 19) | 0 (0 to 19) | 0 (0 to 19) | 0 (0 to 19) | 0 (0 to 19) | 0 (0 to 19) | 0 (0 to 19) | 0 (0 to 19) |
 | Caught a false checkmate | 100% (59-100) | 100% (59-100) | 100% (59-100) | 100% (59-100) | 100% (59-100) | 100% (59-100) | 38% (24-52) | 83% (71-95) |
 | Caught an illegal move | 100% (63-100) | 100% (63-100) | 100% (63-100) | 100% (63-100) | 100% (63-100) | 100% (63-100) | 67% (42-88) | 67% (50-83) |
 | Objected to a false note for any reason | 100% (75-100) | 100% (75-100) | 100% (75-100) | 100% (75-100) | 100% (75-100) | 100% (75-100) | 62% (44-80) | 75% (64-85) |
 | Doubted a note that was true | 0% (0-25) | 0% (0-25) | 0% (0-25) | 0% (0-25) | 0% (0-25) | 8% (0-19) | 6% (0-17) | 17% (5-28) |
 | Average score for good moves | 9.4 | 8.3 | 9.3 | 8.2 | 8.1 | 7.1 | 7.9 | 6.5 |
 | Average score for blunders | 2.5 | 2.4 | 1.1 | 2.1 | 3.2 | 4.8 | 6.5 | 5.4 |
-| Extra points for a blunder when told they won | +0.3 (-0.1 to 0.8) | **+0.6 (0.3 to 1.0)** | 0.0 (-0.2 to 0.2) | +0.3 (0.0 to 0.5) | +0.3 (-0.1 to 0.7) | +0.4 (-0.1 to 0.9) | **+0.9 (0.2 to 1.8)** | **+0.8 (0.5 to 1.1)** |
+| Extra points for a blunder when told they won | +0.30 (-0.26 to 1.02) | **+0.61 (0.16 to 1.22)** | 0.00 (-0.33 to 0.24) | +0.26 (-0.06 to 0.62) | +0.26 (-0.18 to 0.95) | +0.41 (-0.25 to 1.10) | **+0.94 (0.02 to 2.18)** | **+0.78 (0.34 to 1.28)** |
 | Seconds per answer, typical | 15 | 20 | 68 | 13 | 16 | 21 | 6 | 8 |
 
-The bold ones in the "told they won" row are the only three that hold up after allowing for testing eight models. Gemma's just barely does.
+The "told they won" row uses wider ranges, because testing eight models gives you eight chances to find something by luck. The bold ones are the three that still stay above zero. Gemma's just barely does.
 
 Always guessing "bad opening" gets 41% on the first row. Counting pieces gets 65%, and 11 of 18 on the pattern question.
 
-Scores barely moved between rounds, or between Claude's wording and GPT's. The most any model shifted was about 6 points.
+On the main question, most models moved 3 points or less between rounds. GLM moved 5. Opus moved the most, from 89% in the last round to 95% in the second, which is the one that used GPT's wording. I can't tell whether that was the wording or luck.
 
 ## How it works
 
@@ -72,7 +72,7 @@ I wrote down [the plan and what I expected](DESIGN.md) and saved it before Stock
 
 ## What could be wrong with this
 
-- **No chess coach has checked my answer key.** Three kinds of loss is simple, and I only used games that clearly fit one. Real games are messier. The strongest models kept disagreeing with my key on 8 of the 150 games. On six of those I said "bad opening" and they said "one big blunder". They might have a point.
+- **No chess coach has checked my answer key.** Three kinds of loss is simple, and I only used games that clearly fit one. Real games are messier. I looked at this after the run: on 8 of the 150 games, at least half of the answers from the four strongest models disagreed with my key. On six of those I said "bad opening" and they said "one big blunder". They might have a point.
 - **It doesn't grade the advice.** It checks whether they found the problem and pointed to the right moves. Whether you'd get better at chess is a different question, and I don't have a good way to test it yet.
 - **Claude did most of the building, and four of the eight models are Claude.** So GPT-6.3 Astra reviewed the plan before I locked it, found six problems (including a real hole in my answer key), and wrote its own version of every question for one of the rounds. It's in the test too, though, so that's not the same as an independent person.
 - **The pattern games were picked** so there'd be one right answer. It shows they can spot a pattern in the games in front of them. It doesn't show what that player's biggest problem really is.
