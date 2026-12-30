@@ -108,7 +108,7 @@ It’s for finished games. Please don’t use it to get help in the middle of on
 
 ## What’s in it
 
-**Your games.** Up to about 3,000 from Chess.com, plus every bot game. Replay any of them with the move that would have been better, see where you left the opening you were trying to play, and see how your ratings, mistakes and newer games compare with your older ones.
+**Your games.** Up to about 3,000 from Chess.com, plus every bot game. Replay any of them with the move that would have been better, see where you left the opening you were trying to play, and check your ratings, the mistakes you repeat, and whether it’s the opening, middlegame or endgame that gets you. (For whether you’re getting better, ask your AI. It gets your older and newer games side by side.)
 
 **Openings.** 8 openings and 30 variations, each move explained in a sentence or two with arrows on the board. You get walked through it first, then you play it by yourself, and then the moves come back for review right around when you’d forget them. There’s also a 60-second blitz, and Spar, where the opponent stops following the script.
 
