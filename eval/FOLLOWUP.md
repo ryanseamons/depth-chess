@@ -16,6 +16,12 @@ I wrote this after seeing the first results and before any of these older models
 
 **What's different this time:** The newest versions answered a day earlier. These run more at once and across a few of my accounts, so I won't compare speed. "High" thinking may not mean the same amount of thinking in every version.
 
+## Changed partway through, before I looked at any scores
+
+- **Fewer questions.** The older versions write so much that the full set would have taken most of the day. So they only answer the main question (the kind of loss with no notes) and the same one with notes, still three rounds. I dropped the pattern, hunch, bad note and won/lost questions for them.
+- **A longer time limit.** Opus 4.6, Sonnet 4.6 and Sonnet 5 sometimes ran past my 10-minute limit and had to start over. That's not fair, because only their shorter answers would count. The limit is now 30 minutes, and I redid every answer that had hit the old one.
+- **The second follow-up below** only uses the eight models from the first run.
+
 # Second follow-up: do they agree with a person?
 
 Everything so far is checked against Stockfish and my own rules. This part checks against people.

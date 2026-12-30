@@ -27,8 +27,8 @@ const MODELS = {
   'gpt-6-astra': ['codex', 'gpt-6-astra'],
   'gpt-6.2-sol': ['codex', 'gpt-6.2-sol'],
 };
-const AT_ONCE = { claude: 8, codex: 6, gemini: 6, ollama: 6 }, LIMIT = 600e3;
-// To go faster, set AT_ONCE=14 (or whatever your plan and computer can take).
+const AT_ONCE = { claude: 8, codex: 6, gemini: 6, ollama: 6 }, LIMIT = Number(process.env.MINUTES || 10) * 60e3;
+// To go faster, set AT_ONCE=14 (or whatever your plan and computer can take). Older models can need MINUTES=30.
 if (process.env.AT_ONCE) for (const app in AT_ONCE) AT_ONCE[app] = Number(process.env.AT_ONCE);
 // Models run from an empty folder so they can't find the answers.
 const EMPTY = fs.mkdtempSync(path.join(os.tmpdir(), 'coach-eval-'));
