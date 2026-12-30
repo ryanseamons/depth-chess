@@ -10,8 +10,8 @@ export default defineConfig({
       '/api': 'http://127.0.0.1:5175',
       '/agent': 'http://127.0.0.1:5175',
       '/for-agent': 'http://127.0.0.1:5175',
-      '/offbook-source.zip': 'http://127.0.0.1:5175',
-      '/offbook-source.tar.gz': 'http://127.0.0.1:5175',
+      '/depth-source.zip': 'http://127.0.0.1:5175',
+      '/depth-source.tar.gz': 'http://127.0.0.1:5175',
     },
   },
 });

@@ -4,7 +4,7 @@ import { type Search, createUci } from '../src/engine/uci';
 
 /** A local Stockfish for the checks in this folder. Install it with: brew install stockfish */
 export function localEngine(): { search: Search; quit: () => void } {
-  const proc = spawn(process.env.OFFBOOK_STOCKFISH ?? 'stockfish', [], { stdio: ['pipe', 'pipe', 'ignore'] });
+  const proc = spawn(process.env.STOCKFISH_PATH ?? process.env.OFFBOOK_STOCKFISH ?? 'stockfish', [], { stdio: ['pipe', 'pipe', 'ignore'] });
   const uci = createUci((command) => proc.stdin.write(command + '\n'));
   let rest = '';
   proc.stdout.on('data', (data) => {

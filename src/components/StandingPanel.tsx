@@ -16,7 +16,7 @@ export function StandingPanel({ refresh }: { refresh: string }) {
   if (error && !stats) return <p className="page-sub">Couldn’t load this right now.</p>;
   if (!stats) return <p className="page-sub">Adding it up…</p>;
   const { totals, ratings, phases, patterns, winningPositions: won, clock } = stats;
-  if (!totals.all.games) return <p className="page-sub">Bring in your Chess.com games to see where you stand. Bot games are counted on the Play page.</p>;
+  if (!totals.all.games) return <p className="page-sub">Bring in your Chess.com games to see where you stand. Bot games are counted on the Bots page.</p>;
 
   const parts = (['opening', 'middlegame', 'endgame'] as const).filter((p) => phases[p] && phases[p]!.moves >= 20);
   const worst = Math.max(1, ...parts.map((p) => phases[p]!.chanceLostPerMove));

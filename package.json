@@ -1,14 +1,14 @@
 {
-  "name": "offbook",
+  "name": "depth-chess",
   "version": "1.0.0",
   "license": "GPL-3.0-only",
   "type": "module",
   "engines": {
     "node": ">=22.13.0"
   },
-  "description": "Chess opening trainer with interactive walkthroughs, thermal spaced repetition, Stockfish-backed bots, and Chess.com game review.",
+  "description": "Learn why chess moves work, then let your own AI coach you from your real games. Runs on your computer.",
   "scripts": {
-    "dev": "vite --port 5175",
+    "dev": "vite",
     "build": "tsc -b && vite build",
     "build:demo": "VITE_STATIC_DEMO=1 tsc -b && VITE_STATIC_DEMO=1 vite build --outDir dist-demo",
     "serve": "node server/index.mjs",

@@ -44,7 +44,7 @@ function loadEnvFile(filePath) {
 loadEnvFile(path.join(ROOT, '.env'));
 
 const PORT = parseInt(process.env.PORT || '5175', 10);
-const HOST = process.env.HOST || '0.0.0.0';
+const HOST = process.env.HOST || '127.0.0.1'; // set HOST=0.0.0.0 to share it on your home network
 const EXTRA_PORT = process.env.EXTRA_PORT ? parseInt(process.env.EXTRA_PORT, 10) : null;
 const EXTRA_HOST = process.env.EXTRA_HOST || '0.0.0.0';
 const GOOGLE_CLIENT_ID = (process.env.GOOGLE_CLIENT_ID || '').trim();
@@ -628,56 +628,48 @@ const NO_LABEL = new Set(['unclear', null]);
 // Public LAN onboarding guide for a player's own AI agent (code download + coaching instructions).
 function serveForAgent(req, res) {
   const base = originOf(req);
-  const body = `# Offbook — Guide for Your AI Chess Coach
+  const body = `# Depth: a guide for your AI chess coach
 
-You are helping a player (using Offbook on the local network at ${base}) inspect the Offbook codebase and coach them at chess.
+You’re helping someone who plays chess with Depth, a chess trainer running at ${base}. You can coach them from their real games, and you can get the code if they want their own copy or want to change something.
 
-## 1. Download the Offbook codebase (clean source only, no private DB or secrets)
+## Coach them
 
-Fastest on the local network (works on Windows/PowerShell, macOS, or Linux with zero GitHub auth needed):
+1. Ask them to open ${base}, pick their name, and open **Your games**.
+2. If it’s empty, they can add their Chess.com username there, or play a few games under **Bots**.
+3. In **Your games**, they open **AI coach**, press **Copy for my agent**, and paste it to you. It holds a private link that looks like \`${base}/agent/<token>\`. If you can’t open addresses on their network, they can press **Download as a file** and give you that instead.
+
+Read the private link first, with \`curl\`. It has the full guide, their results so far, and where to find the rest: their costliest moves, every game move by move, and their opening practice. It’s read-only, so you can’t break anything.
+
+When you coach:
+
+- Say where they are now, what they already do well, the one or two habits costing them the most games (with the game and move number), and a short plan for the week.
+- Keep it plain and encouraging. Explain a chess word the first time you use it, and don’t paste 15-move engine lines.
+- Check every line you mention against the engine data. Don’t invent moves or evaluations.
+- Point them at something they can do in Depth: Practice, Drill and Spar for openings, the eight bots, or replaying a game with the engine’s notes.
+- If they push back, look again. You might be wrong.
+- Never help with a game that’s still being played.
+
+## Get the code
 
 \`\`\`bash
-# ZIP (PowerShell or macOS/Linux)
-curl -fsSL ${base}/offbook-source.zip -o offbook.zip
-# Windows PowerShell: Expand-Archive offbook.zip -DestinationPath offbook
-# macOS / Linux:      unzip -q offbook.zip -d offbook
-
-# Or tar.gz
-curl -fsSL ${base}/offbook-source.tar.gz -o offbook.tar.gz && mkdir -p offbook && tar -xzf offbook.tar.gz -C offbook
+git clone https://github.com/ryanseamons/depth-chess.git
 \`\`\`
 
-Or clone from the private GitHub repo (if invited as a collaborator):
+Or take it straight from this computer. It’s only the source, with no games, names or settings in it:
 
 \`\`\`bash
-git clone https://github.com/ryanseamons/offbook.git
+curl -fsSL ${base}/depth-source.zip -o depth.zip
+# Windows PowerShell: Expand-Archive depth.zip -DestinationPath depth
+# macOS / Linux:      unzip -q depth.zip -d depth
 \`\`\`
 
-Key files once downloaded:
-- \`src/data/repertoire.ts\` — 8 openings, 30 variations, 135 student decision cards, traps, and middlegame plans
-- \`src/data/guides.ts\` — opening guides, benefits, gambit counters, and curated YouTube lessons
-- \`src/engine/srs.ts\` — FSRS spaced repetition and thermal mastery heat
-- \`server/chess/\` — Stockfish game analysis, mistake tagger, bots, and read-only agent data API
-- Run checks locally: \`npm install && npm run verify:repertoire && npm run build\`
+(\`/depth-source.tar.gz\` works too.) README.md covers setup. Worth knowing:
 
-## 2. Get the player's actual games, Stockfish analysis, and practice progress
-
-To coach them on their real games (read-only — you cannot modify their data):
-1. Ask them to open ${base} in their browser, pick their name (e.g. Alex), and open **Your games**.
-2. Have them enter their **Chess.com username** (pulls finished games and runs Stockfish automatically) or play a few games under **Play** (8 bots from Pip to Stockfish).
-3. Have them open **Your games → AI coach**, click **Copy for my agent**, and paste that private \`${base}/agent/<token>\` link here (or upload the downloaded \`*-chess.json\` file if you cannot fetch LAN URLs).
-
-Once they give you their private \`/agent/<token>\` link, read it first with \`curl\`, then pull:
-- \`/moments.json\` — their 40 costliest moves with Stockfish's better move and punishment
-- \`/games.json\` and at least 5 full games via \`/games/<GAME_ID>.json\` (especially recent losses)
-- \`/progress.json\` — their opening practice heat and slips in Offbook
-
-## 3. How to coach them well
-
-1. **Order your coaching clearly:** where they are right now → what they already do well → the 1 or 2 habits costing them the most games (citing exact game and move numbers from the data) → a simple 1-week plan.
-2. **Keep it plain, concrete, and encouraging** (built for developing players around 600–800 Elo). Explain chess terms the first time you use them. Avoid dumping 15-move engine lines.
-3. **Never invent moves or evaluations** — verify every line you mention against the Stockfish data from their games or \`src/data/repertoire.ts\`.
-4. **Point them to exact Offbook drills:** Practice (Walk through with me / By myself), Drill, Spar, the 8 bots in Play, or replaying turning points in Your games.
-5. **Fair play:** never give move help on an active game against a human.
+- \`src/data/repertoire.ts\`: 8 openings, 30 variations, 136 positions to learn, with the traps and plans
+- \`src/data/guides.ts\`: opening guides and video lessons
+- \`src/engine/srs.ts\`: spaced repetition
+- \`server/chess/\`: game import, Stockfish analysis, mistake patterns, and the data you read as a coach
+- Check your work: \`npm install && npm run verify:repertoire && npm run build\`
 `;
   res.writeHead(200, {
     'Content-Type': 'text/markdown; charset=utf-8',
@@ -691,7 +683,7 @@ Once they give you their private \`/agent/<token>\` link, read it first with \`c
 function serveSourceArchive(req, res, format) {
   const isZip = format === 'zip';
   const args = isZip ? ['archive', '--format=zip', 'HEAD'] : ['archive', '--format=tar.gz', 'HEAD'];
-  const filename = isZip ? 'offbook-source.zip' : 'offbook-source.tar.gz';
+  const filename = isZip ? 'depth-source.zip' : 'depth-source.tar.gz';
   const contentType = isZip ? 'application/zip' : 'application/gzip';
 
   if (req.method === 'HEAD') {
@@ -735,7 +727,7 @@ function serveAgent(req, res, urlObj) {
   const answer = answerAgent({
     db, token, rest: rest.join('/'), query: urlObj.searchParams, origin: originOf(req),
     getProgress: (id) => getUserProgress(id)?.store, waitingFor: (id) => analyzer.waiting(id),
-  }) ?? { status: 404, type: 'text/plain; charset=utf-8', body: 'This link doesn’t work any more. Ask for a new one in Offbook.\n' };
+  }) ?? { status: 404, type: 'text/plain; charset=utf-8', body: 'This link doesn’t work any more. Ask for a new one in Depth.\n' };
   res.writeHead(answer.status ?? 200, { 'Content-Type': answer.type, 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', 'Referrer-Policy': 'no-referrer' });
   res.end(req.method === 'HEAD' ? undefined : answer.body);
 }
@@ -772,12 +764,12 @@ async function handleRequest(req, res) {
       return;
     }
     if (urlObj.pathname === '/for-agent' || urlObj.pathname === '/for-agent/') return serveForAgent(req, res);
-    if (urlObj.pathname === '/offbook-source.zip') return serveSourceArchive(req, res, 'zip');
-    if (urlObj.pathname === '/offbook-source.tar.gz') return serveSourceArchive(req, res, 'tar.gz');
+    if (/^\/(depth|offbook)-source\.zip$/.test(urlObj.pathname)) return serveSourceArchive(req, res, 'zip');
+    if (/^\/(depth|offbook)-source\.tar\.gz$/.test(urlObj.pathname)) return serveSourceArchive(req, res, 'tar.gz');
     if (urlObj.pathname.startsWith('/agent/')) return serveAgent(req, res, urlObj);
     serveStatic(req, res, urlObj);
   } catch (err) {
-    console.error('[offbook-server]', err);
+    console.error('[depth]', err);
     sendJson(res, 500, { error: err instanceof Error ? err.message : 'Server error' });
   }
 }
@@ -785,15 +777,15 @@ async function handleRequest(req, res) {
 const server = http.createServer(handleRequest);
 
 server.listen(PORT, HOST, () => {
-  console.log(`[offbook] serving ${DIST_DIR} + SQLite (${DB_PATH}) on http://${HOST}:${PORT}`);
+  console.log(`[depth] serving ${DIST_DIR} + SQLite (${DB_PATH}) on http://${HOST}:${PORT}`);
   if (GOOGLE_CLIENT_ID) {
-    console.log('[offbook] Google Sign-In enabled');
+    console.log('[depth] Google Sign-In enabled');
   }
 });
 
 if (EXTRA_PORT && EXTRA_PORT !== PORT) {
   const extraServer = http.createServer(handleRequest);
   extraServer.listen(EXTRA_PORT, EXTRA_HOST, () => {
-    console.log(`[offbook] direct fallback listener on http://${EXTRA_HOST}:${EXTRA_PORT}`);
+    console.log(`[depth] direct fallback listener on http://${EXTRA_HOST}:${EXTRA_PORT}`);
   });
 }

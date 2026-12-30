@@ -126,7 +126,7 @@ export function importProgressJson(raw: string, existing: ProgressStore):
   } catch {
     return { ok: false, error: 'Couldn’t read the JSON file.' };
   }
-  if (!data) return { ok: false, error: 'Choose a valid Offbook v1 progress file.' };
+  if (!data) return { ok: false, error: 'Choose a valid Depth progress file.' };
 
   const reviews = { ...existing.reviews };
   let mergedCards = 0;

@@ -5,7 +5,7 @@ import { AUTO, movesOf } from './analyze.mjs';
 import { TAGS } from './tagger.mjs';
 
 const day = (ms) => (ms ? new Date(ms).toLocaleDateString('en-CA') : 'never'); // the player's own calendar
-const rec = (r) => `${r.wins} won, ${r.losses} lost, ${r.draws} drawn (${r.games} games${r.score == null ? '' : `, ${r.score}% score`})`;
+const rec = (r) => `${r.wins} won, ${r.losses} lost, ${r.draws} drawn (${r.games} ${r.games === 1 ? 'game' : 'games'}${r.score == null ? '' : `, ${r.score}% score`})`;
 const quality = (q) => (q ? `${q.chanceLostPerMove} points of winning chance lost per move, ${q.blunderPercent}% blunders, ${q.mistakePercent}% mistakes, ${q.bestMovePercent}% best moves (${q.moves} moves)` : 'not enough analysed moves');
 const title = (id) => id.split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
 
@@ -66,7 +66,7 @@ function guide({ db, user, progress, base, waiting }) {
   const list = (items, line, empty) => (items.length ? items.map((x) => `- ${line(x)}`).join('\n') : `- ${empty}`);
   return `# ${user.name}’s chess, for their AI coach
 
-You’re reading a private, read-only page from Offbook, the chess trainer ${user.name} uses. Today is ${day(Date.now())}. ${user.name} wants an honest assessment of where they’re at with chess and what to work on.
+You’re reading a private, read-only page from Depth, the chess trainer ${user.name} uses. Today is ${day(Date.now())}. ${user.name} wants an honest assessment of where they’re at with chess and what to work on.
 
 ## How to do this well
 
@@ -77,21 +77,21 @@ You’re reading a private, read-only page from Offbook, the chess trainer ${use
 5. Check any line you suggest against the data here. Don’t invent moves or evaluations.
 6. If they ask about a game that’s still being played, don’t help with it.
 
-What the plan can use in Offbook: Practice, Drill and Spar for openings; Play for games against eight bots, Pip (easiest) to Stockfish; Games to replay any game with the engine’s notes.
+What the plan can use in Depth: Practice, Drill and Spar for openings; Play for games against eight bots, Pip (easiest) to Stockfish; Games to replay any game with the engine’s notes.
 
 ## More data
 
 - ${base}/moments.json: their 40 costliest moves, biggest first, at most four from one game, with the position, what was better and how it could be punished
 - ${base}/games.json: every game, newest first. It gives 100 at a time; page with ?limit=500&offset=0 (500 is the most)
 - ${base}/games/GAME_ID.json: one game, move by move, with the engine’s view and the clock
-- ${base}/progress.json: opening practice in Offbook
+- ${base}/progress.json: opening practice in Depth
 - ${base}/export.json: this guide, the statistics and the newest 300 games move by move, in one file
 
 Moves are in standard notation. In a game, chance fields are for whoever made that move, “mine” marks the player’s own moves, “chanceLost” is what the move gave up, and “theirBestReply” is how the engine would answer it. GAME_ID is the whole id, including the part before the colon.
 
 ## What the numbers mean
 
-Stockfish (depth 14) checked every position. “Winning chance” runs from 0 to 100. A move that gives up 5 to 10 points is an inaccuracy, 10 to 20 a mistake, 20 or more a blunder. Offbook checks the newest ${AUTO} games by itself, plus any older game the player opens. Slow games are played more carefully, so don’t compare daily games with blitz. Real players rated around 800 give up about 6 points per move on average, around 1000 about 5, around 1200 about 4. Those come from a small local sample, so treat them as rough and don’t stretch them to higher ratings.
+Stockfish (depth 14) checked every position. “Winning chance” runs from 0 to 100. A move that gives up 5 to 10 points is an inaccuracy, 10 to 20 a mistake, 20 or more a blunder. Depth checks the newest ${AUTO} games by itself, plus any older game the player opens. Slow games are played more carefully, so don’t compare daily games with blitz. Real players rated around 800 give up about 6 points per move on average, around 1000 about 5, around 1200 about 4. Those come from a small local sample, so treat them as rough and don’t stretch them to higher ratings.
 
 ## Summary
 
@@ -124,10 +124,10 @@ ${s.clock ? `- With a clock running (not daily games, ${s.clock.moves} moves), p
 ### Openings they reach
 ${list(s.openings.slice(0, 12), (o) => `${o.color}, ${o.name}: ${rec(o)}${o.chanceAfterMove10 == null ? '' : `; ${o.chanceAfterMove10}% winning chance after move 10 (${o.analysed} analysed)`}`, 'No openings recorded yet.')}
 
-### Games against Offbook’s bots
+### Games against Depth’s bots
 ${list(s.bots, (b) => `${b.name}: ${rec(b)} without help${b.withHints ? `, plus ${b.withHints} with hints or takebacks` : ''}`, 'None yet.')}
 
-### Opening practice in Offbook
+### Opening practice in Depth
 Practiced on ${p.daysPracticed} days, last on ${p.lastPracticed ?? 'none yet'}. Lines walked through: ${p.walkedThrough.join(', ') || 'none yet'}.
 ${list(p.openings, (o) => `${o.opening}: ${o.movesPracticed} moves practiced, ${o.correct} of ${o.attempts} tries right, ${o.due} due for review`, 'No moves practiced from memory yet.')}
 `;

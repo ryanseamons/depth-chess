@@ -4,7 +4,8 @@ import { spawn } from 'node:child_process';
 
 export class Engine {
   constructor({ threads = 2, hash = 128, bin = 'stockfish' } = {}) {
-    this.proc = spawn('/usr/bin/nice', ['-n', '10', bin], { stdio: ['pipe', 'pipe', 'ignore'] });
+    const [cmd, args] = process.platform === 'win32' ? [bin, []] : ['/usr/bin/nice', ['-n', '10', bin]]; // Windows has no nice
+    this.proc = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
     this.buf = '';
     this.listeners = new Set();
     this.queue = [];

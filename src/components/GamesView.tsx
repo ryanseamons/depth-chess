@@ -183,7 +183,7 @@ export function GamesView({ owner, playerName, repertoire, boardTheme, openGameI
             </div>
             <div className="button-row" style={{ marginTop: 0, flexShrink: 0 }}>
               <button type="button" className="btn-secondary" onClick={onPlay}><BotIcon size={16} />Play a bot</button>
-              <a className="btn-ghost" href="https://github.com/ryanseamons/offbook" target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}>Self-host on GitHub ↗</a>
+              <a className="btn-ghost" href="https://github.com/ryanseamons/depth-chess" target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}>Self-host on GitHub ↗</a>
             </div>
           </div>
           <ScoutView report={sampleReport} boardTheme={boardTheme} onJumpToFix={onPractice} />

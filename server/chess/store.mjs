@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Chess, DEFAULT_POSITION } from 'chess.js';
 
-const USER_AGENT = 'offbook-local/1.0 (personal study tool)';
+const USER_AGENT = 'depth-chess/1.0 (personal study tool)';
 const DRAWS = new Set(['agreed', 'repetition', 'stalemate', 'insufficient', '50move', 'timevsinsufficient']);
 const MAX_GAMES = 3000;
 const HOUR = 3_600_000;

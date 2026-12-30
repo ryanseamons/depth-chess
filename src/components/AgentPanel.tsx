@@ -60,7 +60,7 @@ export function AgentPanel({ owner, name, gameCount, waiting }: { owner: string;
       {waiting > 0 && <p className="page-sub">Stockfish still has {waiting} {waiting === 1 ? 'game' : 'games'} to check. The answer will be better once it’s done.</p>}
       {link && (
         <p className="page-sub">
-          The computer has to be on the home Wi-Fi or Tailscale, like this page. If yours isn’t, or your AI is a website or app, give it the file. Anyone with the link can read your games.{' '}
+          The link works from any computer that can open this page. If your AI can’t (most websites and phone apps can’t), give it the file instead. Anyone with the link can read your games.{' '}
           <button
             type="button"
             className="link-btn inline"

@@ -14,7 +14,7 @@ Source: Colin M.L. Burnett ("cburnett") chess piece SVGs via Lichess / `chessgro
 Licence: CC BY-SA 3.0 / GPL-3.0+.
 
 ## Fonts
-- Bricolage Grotesque & Figtree via Google Fonts (SIL Open Font License 1.1).
+- Space Grotesk, Figtree and JetBrains Mono via Google Fonts (SIL Open Font License 1.1).
 
 ## Chess engine (`public/engine/`)
 Stockfish.js 17.1, lite single-threaded build, from the npm package `stockfish@17.1.0` (https://github.com/nmrugg/stockfish.js).

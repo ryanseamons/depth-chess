@@ -1,6 +1,7 @@
 // Stockfish looks at every position of a finished game with the same settings, so games can be compared.
 // Adapted from my earlier analyzer.
 import fs from 'node:fs';
+import path from 'node:path';
 import { Chess } from 'chess.js';
 import { Engine, negate, winPct } from './engine.mjs';
 import { sanOf } from './facts.mjs';
@@ -10,8 +11,12 @@ import { tagMove } from './tagger.mjs';
 export const ANALYSIS_VERSION = 1;
 export const DEPTH = 14;
 
-const BIN = [process.env.OFFBOOK_STOCKFISH, '/opt/homebrew/bin/stockfish', '/usr/local/bin/stockfish', '/usr/games/stockfish', '/usr/bin/stockfish']
-  .find((file) => file && fs.existsSync(file));
+// STOCKFISH_PATH, then anything called stockfish on the PATH, then the usual places (background services get a short PATH).
+const EXE = process.platform === 'win32' ? 'stockfish.exe' : 'stockfish';
+const BIN = [process.env.STOCKFISH_PATH, process.env.OFFBOOK_STOCKFISH,
+  ...(process.env.PATH ?? '').split(path.delimiter).filter(Boolean).map((dir) => path.join(dir, EXE)),
+  '/opt/homebrew/bin/stockfish', '/usr/local/bin/stockfish', '/usr/games/stockfish', '/usr/bin/stockfish']
+  .find((file) => file && fs.statSync(file, { throwIfNoEntry: false })?.isFile());
 export const engineAvailable = Boolean(BIN);
 
 export function gradeOf(loss, isTop) {
@@ -150,7 +155,7 @@ export class Analyzer {
           this.db.prepare('UPDATE games SET analysis = ?, story = ?, analyzed = ? WHERE user_id = ? AND id = ?')
             .run(JSON.stringify(result.moves), JSON.stringify(result.story), ANALYSIS_VERSION, game.user_id, game.id);
         } catch (error) {
-          this.log(`[offbook] could not analyse ${game.id}: ${error.message}`);
+          this.log(`[depth] could not analyse ${game.id}: ${error.message}`);
           this.db.prepare('UPDATE games SET analyzed = -1 WHERE user_id = ? AND id = ?').run(game.user_id, game.id);
         }
       }
