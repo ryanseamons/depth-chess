@@ -24,11 +24,10 @@ It’s free, and it’s meant for you to set up on your own computer. There’s 
 
 ## Actual questions I’ve asked my coach
 
-- “Sheesh ... am I really this bad?”
 - “Show me what mistakes I'm making with black.”
 - “Dangit. Lost the last one. Walk me through that end.”
 - “Been on an annoying losing streak the past 24 hours ... tell me why”
-- “just wanted to come brag about my last check mate.”
+- “Well, I clobbered the next guy.”
 
 My coach is Claude. These are real, from November and December, back when I was using the homemade tool that Depth grew out of. The answers below are trimmed, and I took out the names of the people I played.
 
@@ -38,7 +37,7 @@ My coach is Claude. These are real, from November and December, back when I was 
 >
 > **Coach:** Some of them did play well, but **your Black openings made it easy for them**. […] your winning chances after 10 moves in those games were 4%, 36%, 26%, 6% and 2%. It’s easier to look strong from there.
 
-### It finds habits I didn’t know I had
+### The knight trade I keep making
 
 > **Me:** Walk me through better black openings. What 2-3 changes can I make that will improve?
 >
@@ -46,7 +45,7 @@ My coach is Claude. These are real, from November and December, back when I was 
 
 I’ve made that trade six more times since then. I won two of them.
 
-### It shows me the move, then checks if I listened
+### One I actually fixed
 
 > **Me:** Okay walk me through the latest adjustments that I need to make
 >
@@ -62,11 +61,11 @@ Four days later:
 
 That one held up. When White pushed that pawn early, I took it in 2 of 9 games before that chat, and in 16 of 17 since.
 
-### It gets things wrong, and says so
+### Sometimes the coach is wrong
 
 > **Coach:** **A correction:** earlier I told you to castle short as Black. Your full record doesn’t back that up.
 
-### And it lets me brag
+### I also go to it to brag
 
 > **Me:** just wanted to come brag about my last check mate. It was really elegant. I was proud to sense it maybe 5 or so moves forward it happened.
 >
@@ -74,7 +73,7 @@ That one held up. When White pushed that pawn early, I took it in 2 of 9 games b
 
 <img src="docs/shots/where-i-stand.png" alt="The Where I stand page in Depth with Ryan's real numbers: 897 rapid rating, 64% with White and 45% with Black, and a list of the mistakes that repeat most, starting with ignoring a threat." />
 
-<sub>Where I stand today. White 64%, Black 45%, so guess what we talk about.</sub>
+<sub>Where I stand today. 64% with White, 45% with Black.</sub>
 
 ## Set it up
 
