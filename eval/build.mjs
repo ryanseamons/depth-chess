@@ -5,7 +5,9 @@ import { Chess, cause, gameText, load, random } from './lib.mjs';
 const { rnd, shuffle } = random(424242);
 const items = [], add = (test, id, prompt, truth, meta = {}) => items.push({ id: `${test}-${id}`, test, prompt, truth, meta });
 const name = (n) => 'p' + String(n).padStart(2, '0');
-const DEV = [0, 1, 2, 3, 4, 5, 6, 7].map(name), MORE = [...DEV, ...[16, 17, 18, 19, 20, 21].map(name)]; // MORE is for the won/lost test
+const have = (p) => fs.existsSync(new URL(`data/analyzed/${p}.json`, import.meta.url));
+const DEV = [0, 1, 2, 3, 4, 5, 6, 7].map(name).filter(have);
+const MORE = [...DEV, ...[16, 17, 18, 19, 20, 21].map(name).filter(have)]; // MORE is for the won/lost test
 const all = Object.fromEntries(DEV.map(p => [p, load(p)]));
 const pools = Object.fromEntries(DEV.map(p => { const by = {}; for (const g of all[p]) { const k = g.outcome === 'win' ? 'win' : cause(g); if (k) (by[k] ??= []).push(g); } return [p, by]; }));
 

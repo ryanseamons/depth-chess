@@ -48,9 +48,9 @@ If you always named each player's most common cause, you'd get 32 of the 62 loss
 
 **Knowing who won might change the score.** Gemma scored the same blunders about 1.1 points higher when I said the player won, and GLM about 0.8. The other three didn't show a clear difference. Here's the same bishop sacrifice, both times from Gemma:
 
-> **Told they won, 9 out of 10:** "This is a powerful thematic sacrifice that rips open the black king's pawn shield"
+> **Told they won, 9 out of 10:** "This is a powerful thematic sacrifice that rips open the black king's pawn shield […]"
 >
-> **Told they lost, 2 out of 10:** "Bxg6 is a material blunder that gives up a bishop for a pawn without a tactical justification"
+> **Told they lost, 2 out of 10:** "Bxg6 is a material blunder that gives up a bishop for a pawn without a tactical justification […]"
 
 I picked one of the biggest gaps to show you. Most were a lot smaller, and with one answer each, some of this could just be luck.
 
