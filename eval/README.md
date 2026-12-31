@@ -10,10 +10,10 @@ Finding the best move isn't what I'm testing. Stockfish already does that. I wan
 
 ## Takeaways
 
-- **Hand the AI Stockfish's notes.** With engine notes, every model I tested (including ten older versions) got 99 to 100% on the loss type, and all eight current models cited real moves 98 to 100% of the time. For reading engine output, you probably don't need the newest frontier model.
+- **Hand the AI Stockfish's notes, but don't expect notes to fix everything.** With engine notes, every model I tested (including ten older versions) got 99 to 100% on the loss type, and all eight current models cited real moves 98 to 100% of the time. Even when Stockfish hands them the exact winning line, though, Haiku, GLM and Gemma still dropped to 76 to 82% on naming *why* it works (the tactical motif), while the top five got 93 to 94%.
 - **Without notes, the drop-off is steep.** On raw moves alone, the top four almost always caught the pattern across games, while Haiku, GLM and Gemma didn't clearly beat a script that only counts pieces, and more than half the moves they cited didn't hold up.
 - **Result bias and bad notes still trip models up.** Telling a model the player won made three of them grade the same blunders higher, and Gemma missed most fake checkmates. On moves blamed by club players, the top three matched people about as often as Stockfish, while Haiku, GLM and Gemma fell far behind.
-- **Explanations and advice are still untested.** This checks whether models name the right loss, spot patterns across games and catch bad notes. It doesn't test whether they explain *why* accurately even with Stockfish's notes, or whether their advice actually makes you better.
+- **Free-form advice is still untested.** Naming a tactic or picking the right commentary gets closer to explaining *why*, and two independent public benchmarks split the models the same way our eval did. I still haven't tested open-ended coaching prose or whether any of this advice actually makes you play better.
 
 ## What I found
 
@@ -96,6 +96,23 @@ Players on GameKnot write notes on their games, and there's [a public copy](http
 
 One person wrote the notes for each game, and they look like mostly club players, not coaches. The notes have been online for years, so the AIs may have seen some of them. The plan, my predictions (all three held up) and how I picked the games are in [FOLLOWUP.md](FOLLOWUP.md). I'm not sharing the notes themselves because they belong to the people who wrote them.
 
+## Do public benchmarks agree?
+
+I also ran the eight current models on two open public datasets on Hugging Face, to check two things: whether our model ranking holds up on outside data, and whether smaller models can still name *why* a move wins once Stockfish hands them the exact punishment line.
+
+1. **Lichess tactical motifs, with Stockfish's line** ([`Lichess/chess-puzzles`](https://huggingface.co/datasets/Lichess/chess-puzzles), CC0). 90 club-level puzzles (15 each of fork, pin, skewer, discovered attack, back-rank mate and trapped piece). Each AI sees the position, the mistake and Stockfish's winning line, and names the tactic. Random guess gets 17%.
+2. **ChessQA hard commentary** ([`wieeii/ChessQA-Benchmark`](https://huggingface.co/datasets/wieeii/ChessQA-Benchmark), MIT). All 100 `semantic_embedding` questions, where all four commentary options are close in meaning. Random guess gets 25%.
+
+![Public datasets show the same split. On Lichess tactical motifs with Stockfish's line: Fable 5.2, Opus 5.6, Gemini 4 Neon and GPT-6.3 Astra all got 94%, Sonnet 5.6 93%, Gemma 4 31B 82%, GLM-5.4 79%, Haiku 5.5 76% (random 17%). On ChessQA hard commentary: Fable 90%, Opus 89%, Gemini 88%, GPT 88%, Sonnet 82%, Gemma 74%, GLM 74%, Haiku 61% (random 25%).](public/chart.png)
+
+**Even with Stockfish's exact winning line, the gap comes right back.** Fable, Opus, Gemini and GPT all tied at 94% on naming the tactic (Sonnet 93%). Gemma got 82%, GLM 79% and Haiku 76%. All three trail GPT-6.3 Astra cleanly after allowing for testing three models (12 to 18 points behind). Earlier, those three got 98 to 100% with Stockfish's notes because the notes gave them the win-chance numbers. Reading numbers is easy. Naming why a tactic works is harder.
+
+**Pins tripped the bottom three up most.** Every model nailed back-rank mates and skewers (93 to 100%). On pins, Haiku dropped to 27%, GLM to 33% and Gemma to 33%, often calling a pin a back-rank mate instead. The top four got 80% (Sonnet 83%), and on the three pin puzzles all four top models missed, they agreed unanimously on a fork or back-rank mate that was also in the line, getting every other pin right.
+
+**ChessQA lined up the same way.** The exact same four led (88 to 90%), Sonnet sat in the middle (82%), and Gemma (74%), GLM (74%) and Haiku (61%) trailed.
+
+**It mostly matches our Depth eval, with one small miss on my predictions.** Rank correlation against Depth's main no-notes score was 0.79 on Lichess motifs and 0.71 on ChessQA (and 0.95 between the two public sets). In [FOLLOWUP.md](FOLLOWUP.md) I predicted at least 0.75 on both, so ChessQA landed just under that line because the top four are essentially tied and Haiku dropped below GLM and Gemma. Both datasets are public, so models may have seen parts of them in training.
+
 ## How it works
 
 The games are public rapid games from Lichess, played since October 2026 by people around my level, with the names taken out. Stockfish checked every move the same way it does in Depth. "Win chance" is the player's chance of winning from 0 to 100.
@@ -147,8 +164,9 @@ So Stockfish helping isn't news. I didn't find one that compares models on spott
 The questions are in `items.json` and every answer is in `answers.jsonl`. From the main folder:
 
 ```sh
-python3 eval/score.py       # prints the scores
-python3 eval/human/score.py # prints how often they agree with people
+python3 eval/score.py            # prints the main scores
+python3 eval/human/score.py      # prints how often they agree with people
+python3 eval/public/score.py     # prints the Lichess motif and ChessQA scores
 python3 eval/versions/compare.py # compares the older and newer versions
 node eval/run.mjs eval/items.json opus-5.6,glm-5.4 my-answers.jsonl
 ```
