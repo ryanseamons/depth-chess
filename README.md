@@ -2,7 +2,7 @@
 
 <h1><img src="docs/media/key.webp" alt="Depth. Learn why chess moves work, and plug in your own AI coach." /></h1>
 
-[Set it up](#set-it-up) · [What you need](#what-you-need) · [Real coaching chats](docs/coaching.md) · [Ideas welcome](#ideas-welcome)
+[Set it up](#set-it-up) · [What you need](#what-you-need) · [Real coaching chats](docs/coaching.md) · [AI coach eval](eval/README.md) · [Ideas welcome](#ideas-welcome)
 
 <a href="docs/media/trailer.mp4"><picture><source media="(max-width: 600px)" srcset="docs/media/trailer-phone.webp" /><img src="docs/media/trailer.webp" alt="A 16 second trailer. Ryan tells his AI coach his opponents felt really strong. The coach says his Black openings made it easy for them, and five boards from his real games stack up: 4%, 36%, 26%, 6% and 2% winning chances after 10 moves." /></picture></a>
 
@@ -76,7 +76,7 @@ When it works, tell me how to start it again tomorrow, and offer to make it star
 <details>
 <summary><b>Or do it yourself</b></summary>
 
-You need [Node.js](https://nodejs.org) 22.13 or newer.
+You need [Node.js](https://nodejs.org) 22.13 or newer (it uses Node’s built-in SQLite, so no separate database install is needed).
 
 ```sh
 git clone https://github.com/ryanseamons/depth-chess.git
@@ -86,7 +86,7 @@ npm run build
 npm run serve
 ```
 
-Open <http://127.0.0.1:5175> and add your name. (Node may print a warning that SQLite is experimental. You can ignore it.)
+`npm run serve` stays running in the terminal on <http://127.0.0.1:5175>. Open it and add your name. (Node may print a warning that SQLite is experimental. You can ignore it.)
 
 You’ll also want Stockfish, the chess engine, so your games get checked. The bots work without it.
 
