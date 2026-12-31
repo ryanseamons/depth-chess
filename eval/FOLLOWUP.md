@@ -43,3 +43,26 @@ Everything so far is checked against Stockfish and my own rules. This part check
 - Haiku, GLM and Gemma are clearly below GPT-6.3 Astra.
 
 **What could be wrong:** It's one person's opinion per game, and they aren't always right. These games have been online for years, so a model may have seen the notes. Each game was picked because the note was clear, so real games will be harder. The notes belong to the people who wrote them, so I'm only sharing the moves and which one they named.
+
+# Third follow-up: public benchmarks and explaining *why*
+
+Two open questions from the first run:
+1. With Stockfish's notes, every model got 98 to 100% on naming the loss type and citing moves, partly because the notes gave them the win-chance numbers. If Stockfish hands them the winning move and punishment line instead, can every model name *why* it works?
+2. Does our model ranking match independent public chess datasets?
+
+I wrote and saved this plan, the questions (`eval/public/items.json`) and the scorer (`eval/public/score.py`) before any model saw a single question.
+
+**Two public datasets (both openly licensed):**
+1. **Lichess tactical motifs, with Stockfish's line** ([`Lichess/chess-puzzles`](https://huggingface.co/datasets/Lichess/chess-puzzles), CC0-1.0). 90 club-level puzzles (rating 900 to 1700, popularity at least 92, at least 1,500 plays): 15 each of six non-overlapping motifs (`fork`, `pin`, `skewer`, `discovered_attack`, `back_rank_mate`, `trapped_piece`), excluding puzzles tagged with another overlapping tactical motif. Each model gets the position before and after the mistake plus Stockfish's winning punishment line in SAN, and picks the single motif that explains why the line wins. Round 2 uses a second wording and shuffled menu order. Random guess gets 17%.
+2. **ChessQA hard commentary** ([`wieeii/ChessQA-Benchmark`](https://huggingface.co/datasets/wieeii/ChessQA-Benchmark), MIT, `arXiv:2510.23948`). All 100 questions from the `semantic_embedding` split (the hardest distractor set, where all four commentary options are close in embedding space). Random guess gets 25%.
+
+**Models and rounds:** The eight current models from the first run, asked twice each (380 answers per model), high reasoning where available, no tools, no web.
+
+**Scores I'll report:** Accuracy with 95% bootstrap ranges on each test, per-motif accuracy, and Spearman rank correlation against Depth's main no-notes score.
+
+**What I expect**
+- Even with Stockfish's exact punishment line handed to them, Haiku, GLM and Gemma will drop well below the 98 to 100% they got when reading win-chance numbers, and will clearly trail GPT-6.3 Astra on naming the motif.
+- The model ranking on both public datasets will line up with our Depth eval (Spearman rank correlation at least 0.75 with Depth's main no-notes score).
+- On ChessQA hard commentary, every model will beat the 25% random baseline, and the strongest models will land above 75%.
+
+**What could be wrong:** Both datasets are public on Hugging Face, so models may have seen parts of ChessQA or Lichess puzzles during training. Picking a motif from six options is still easier than writing a free-form explanation from scratch, so a model that passes here can still make factual mistakes in open-ended coaching prose.
