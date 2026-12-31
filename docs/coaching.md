@@ -47,7 +47,7 @@ That one held up. When White pushed that pawn early, I took it in 2 of 9 games b
 >
 > **Coach:** That’s a good one, and you earned it. You saw the back-rank idea coming and set it up yourself.
 
-<img src="shots/where-i-stand.png" alt="The Where I stand page in Depth with Ryan's real numbers: 897 rapid rating, 64% with White and 45% with Black, and a list of the mistakes that repeat most, starting with ignoring a threat." />
+<img src="shots/where-i-stand.png" alt="The Where I stand page in Depth with Ryan's real numbers: 64% with White and 45% with Black, and a list of the mistakes that repeat most, starting with ignoring a threat." />
 
 <sub>Where I stand today. 64% with White, 45% with Black.</sub>
 

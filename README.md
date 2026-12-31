@@ -4,13 +4,13 @@
 
 [Set it up](#set-it-up) · [What you need](#what-you-need) · [Real coaching chats](docs/coaching.md) · [AI coach eval](eval/README.md) · [Ideas welcome](#ideas-welcome)
 
-<a href="docs/media/trailer.mp4"><picture><source media="(max-width: 600px)" srcset="docs/media/trailer-phone.webp" /><img src="docs/media/trailer.webp" alt="A 16 second trailer. Ryan tells his AI coach his opponents felt really strong. The coach says his Black openings made it easy for them, and five boards from his real games stack up: 4%, 36%, 26%, 6% and 2% winning chances after 10 moves." /></picture></a>
+<a href="docs/media/trailer.mp4"><picture><source media="(max-width: 600px)" srcset="docs/media/trailer-phone.webp" /><img src="docs/media/trailer.webp" alt="A 28 second trailer. You already pay for AI, let it coach your chess. Depth imports your games, runs local Stockfish, and hands your history to your own AI coach, turning one Black opening fix into 16 of 17 games." /></picture></a>
 
-<sub>Those are my actual games. <a href="docs/media/trailer.mp4">Watch it with sound.</a></sub>
+<sub>Real games, real coaching. <a href="docs/media/trailer.mp4">Watch it with sound.</a></sub>
 
 </div>
 
-Hey, I’ve always enjoyed chess. I’m not the best. I wondered how good AI would be at assessing my games, so now I play, and afterwards I ask AI to go through them with me. It’s free, and you set it up on your own computer.
+You already pay for AI. Let it coach your chess. Depth gives you a local board to explore your games, practice openings, and play built-in bots—and one button hands a read-only copy of your game history to your own AI (via a private local link for Claude Code, Codex, or Gemini CLI, or a one-click file download for ChatGPT, Claude, or Gemini on the web/phone). Your games stay on your computer until you share them with your AI. Free and open source.
 
 ## See the move that lost it
 
@@ -18,7 +18,7 @@ Hey, I’ve always enjoyed chess. I’m not the best. I wondered how good AI wou
 
 I was at 88%. All I had to do was trade queens. I moved mine one square over. 11%.
 
-Depth pulls in your Chess.com games, and Stockfish finds the moves that cost you.
+Bring in games from your chess app (via Chess.com username or pasted PGN from anywhere) or play the built-in bots, and local Stockfish finds the moves that cost you.
 
 ## Ask your own AI why
 
@@ -138,12 +138,12 @@ It’s for finished games. Please don’t use it to get help in the middle of on
 | **Software** | [Node.js](https://nodejs.org) 22.13 or newer, and Git |
 | **Chess engine** | Stockfish, to check your games. The bots work without it. |
 | **AI coach** | Whatever you already use |
-| **Chess skill** | None. I’m 897. |
+| **Chess skill** | Any (built for casual players trying to stop hanging pieces) |
 | **Price** | Free |
 
 ## Ideas welcome
 
-It only pulls games from Chess.com right now, but we’re open to other features. Lichess would be a good one. So would more openings. [Open an issue](https://github.com/ryanseamons/depth-chess/issues), or have your AI build it and send a pull request.
+Automatic sync pulls from Chess.com right now, and you can paste PGNs from any chess app or play the built-in bots. Lichess sync and more openings would be great additions. [Open an issue](https://github.com/ryanseamons/depth-chess/issues), or have your AI build it and send a pull request.
 
 <details>
 <summary>For people changing the code (or their agents)</summary>
