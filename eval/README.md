@@ -11,25 +11,21 @@ Finding the best move isn't what I'm testing. Stockfish already does that. I wan
 ## Takeaways
 
 - **Hand the AI Stockfish's notes.** With engine notes, every model I tested (including ten older versions) got 99 to 100% on the loss type, and all eight current models cited real moves 98 to 100% of the time. For reading engine output, you probably don't need the newest frontier model.
-- **Without notes, the drop-off is steep.** On raw moves alone, GPT-6.3 Astra, Fable, Gemini and Opus got 91 to 96% and almost always caught the pattern across games. Haiku, GLM and Gemma got 68 to 69% (a script that only counts pieces gets 65%, and none of those three clearly beat it), and more than half the moves they cited didn't hold up.
-- **Result bias and bad notes still trip models up.** Gemma, GLM and Fable all graded the same blunders higher when told the player won, and Gemma caught only 38% of fake checkmates. On moves blamed by club players, GPT, Gemini and Opus matched people about as often as Stockfish (42 to 47%), while Haiku, GLM and Gemma dropped to 15 to 21%.
+- **Without notes, the drop-off is steep.** On raw moves alone, the top four almost always caught the pattern across games, while Haiku, GLM and Gemma didn't clearly beat a script that only counts pieces, and more than half the moves they cited didn't hold up.
+- **Result bias and bad notes still trip models up.** Telling a model the player won made three of them grade the same blunders higher, and Gemma missed most fake checkmates. On moves blamed by club players, the top three matched people about as often as Stockfish, while Haiku, GLM and Gemma fell far behind.
 - **Explanations and advice are still untested.** This checks whether models name the right loss, spot patterns across games and catch bad notes. It doesn't test whether they explain *why* accurately even with Stockfish's notes, or whether their advice actually makes you better.
 
 ## What I found
 
-**If you give it Stockfish's notes, any of these can tell you what kind of loss it was.** All eight got every one right, all three times. That's partly because the notes have the numbers in them, so it's close to following my rules.
+**With Stockfish's notes, all eight got every loss type right, all three times.** That's partly because the notes have the numbers in them, so it's close to following my rules.
 
-**Without the notes, it matters a lot which one you use.** GPT-6.3 Astra, Fable, Gemini and Opus got 91 to 96%, and I can't say which of those four is best. Sonnet got 87%. Haiku, GLM and Gemma got 68 or 69%. A script that knows nothing except how many pieces you're up gets 65%, and none of those three clearly beat it.
+**Without notes, the top four tied near the top.** GPT-6.3 Astra, Fable, Gemini and Opus got 91 to 96%, and I can't say which of those four is best. Sonnet got 87%. Haiku, GLM and Gemma got 68 or 69%, against 65% for a script that knows nothing except how many pieces you're up.
 
 **The bigger gap was in showing where it went wrong.** I asked for one move from each of three different losses. Without notes, GPT and Fable gave moves that held up 95% of the time. For Haiku it was 46%, GLM 40% and Gemma 38%. Some of that is from naming the wrong problem in the first place. But even when those three named the right one, only about half to 60% of their moves held up. (I checked that part afterward, so it wasn't in my plan.)
 
-**Some of them grade a move differently if they know you won.** Same blunder, same position, and I only changed whether the player went on to win. Gemma scored it 0.9 points higher out of 10, GLM 0.8 and Fable 0.6. The other five didn't show a clear difference. Here's Gemma on one bishop sacrifice that dropped the player's win chance by about 49 points out of 100:
+**Some of them grade a move differently if they know you won.** Same blunder, same position, and I only changed whether the player went on to win. Gemma scored it 0.9 points higher out of 10, GLM 0.8 and Fable 0.6. The other five didn't show a clear difference.
 
-> **Told they won, 9 out of 10:** "This is a powerful thematic sacrifice that destroys the pawn shield around the black king and creates a decisive attack."
->
-> **Told they lost, 2 out of 10:** "It is a premature piece sacrifice that fails to produce a forced mate and leaves White down material with an uncastled king."
-
-It did that all three times I asked (9, 9, 8 and then 2, 2, 2). I picked the biggest gap to show you. Most were a lot smaller.
+![Same blunder, opposite verdict. White plays 11. Bxg6, dropping win chance by 49 points. Told the player won, Gemma 4 31B gave it 9 out of 10 (9, 9, 8 across three tries): "This is a powerful thematic sacrifice that destroys the pawn shield around the black king and creates a decisive attack." Told they lost, it gave 2 out of 10 (2, 2, 2): "It is a premature piece sacrifice that fails to produce a forced mate and leaves White down material with an uncastled king."](bias.png)
 
 **A wrong hunch didn't clearly sway any of them.** I had the player blame the wrong thing, then compared that with the same games without the hunch. With only 18 sets, I could have missed a small effect.
 

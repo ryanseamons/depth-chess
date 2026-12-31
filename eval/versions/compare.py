@@ -39,8 +39,10 @@ if 'chart' in sys.argv:
         for m in f:
             mid, lo, hi = (100 * v for v in boot(main[m]))
             label = m.replace('-astra', '').replace('gpt-', '').split('-')[-1]
+            right = x(lo) - 56 < x(count) < x(lo) - 2
+            tx, anchor = (x(hi) + 14, 'start') if right else (x(lo) - 14, 'end')
             s.append(f'<text x="44" y="{y + 6}" class="v">{label}</text><line x1="{x(lo)}" x2="{x(hi)}" y1="{y}" y2="{y}" stroke="#a9c9ef" stroke-width="8" stroke-linecap="round"/>'
-                     f'<circle cx="{x(mid)}" cy="{y}" r="9" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><text x="{x(lo) - 14}" y="{y + 6}" text-anchor="end" class="v">{mid:.0f}%</text>')
+                     f'<circle cx="{x(mid)}" cy="{y}" r="9" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><text x="{tx}" y="{y + 6}" text-anchor="{anchor}" class="v">{mid:.0f}%</text>')
             y += 38
         y += 16
     b = y - 10
