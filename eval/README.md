@@ -8,6 +8,13 @@ Finding the best move isn't what I'm testing. Stockfish already does that. I wan
 
 ![How often each AI named the right kind of loss from the moves alone. GPT-6.3 Astra 96%, Fable 5.2 94%, Gemini 4 Neon 94%, Opus 5.6 91%, Sonnet 5.6 87%, Haiku 5.5 69%, Gemma 4 31B 69%, GLM-5.4 68%. A script that only counts pieces gets 65%. With Stockfish's notes, all eight got 100%.](chart.png)
 
+## Takeaways
+
+- **Hand the AI Stockfish's notes.** With engine notes, every model I tested (including ten older versions) got 99 to 100% on the loss type, and all eight current models cited real moves 98 to 100% of the time. For reading engine output, you probably don't need the newest frontier model.
+- **Without notes, the drop-off is steep.** On raw moves alone, GPT-6.3 Astra, Fable, Gemini and Opus got 91 to 96% and almost always caught the pattern across games. Haiku, GLM and Gemma got 68 to 69% (a script that only counts pieces gets 65%, and none of those three clearly beat it), and more than half the moves they cited didn't hold up.
+- **Result bias and bad notes still trip models up.** Gemma, GLM and Fable all graded the same blunders higher when told the player won, and Gemma caught only 38% of fake checkmates. On moves blamed by club players, GPT, Gemini and Opus matched people about as often as Stockfish (42 to 47%), while Haiku, GLM and Gemma dropped to 15 to 21%.
+- **Explanations and advice are still untested.** This checks whether models name the right loss, spot patterns across games and catch bad notes. It doesn't test whether they explain *why* accurately even with Stockfish's notes, or whether their advice actually makes you better.
+
 ## What I found
 
 **If you give it Stockfish's notes, any of these can tell you what kind of loss it was.** All eight got every one right, all three times. That's partly because the notes have the numbers in them, so it's close to following my rules.
