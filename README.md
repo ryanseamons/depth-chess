@@ -4,9 +4,9 @@
 
 [Set it up](#set-it-up) · [What you need](#what-you-need) · [Real coaching chats](docs/coaching.md) · [AI coach eval](eval/README.md) · [Ideas welcome](#ideas-welcome)
 
-<a href="docs/media/trailer.mp4"><picture><source media="(max-width: 600px)" srcset="docs/media/trailer-phone.webp" /><img src="docs/media/trailer.webp" alt="A 28 second trailer. You already pay for AI, let it coach your chess. Depth imports your games, runs local Stockfish, and hands your history to your own AI coach, turning one Black opening fix into 16 of 17 games." /></picture></a>
+<a href="docs/media/trailer.mp4"><picture><source media="(max-width: 600px)" srcset="docs/media/trailer-phone.webp" /><img src="docs/media/trailer.webp" alt="A 24 second 3D trailer showing Paul Morphy's 1858 Opera Game finale (16. Qb8+!! Nxb8 17. Rd8#). A golden light beam stops at the knight blocking checkmate, your AI coach suggests sacrificing the Queen, the d-file opens, and the Rook delivers checkmate before craning overhead into Depth." /></picture></a>
 
-<sub>Real games, real coaching. <a href="docs/media/trailer.mp4">Watch it with sound.</a></sub>
+<sub>Morphy’s 1858 Opera Game finale, coached by AI. <a href="docs/media/trailer.mp4">Watch it with sound.</a></sub>
 
 </div>
 
